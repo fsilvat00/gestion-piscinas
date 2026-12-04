@@ -67,6 +67,56 @@ window.cambiarVista = (vista) => {
     renderizarTodo();
 };
 
+function normalizarTelefonoChile(telefono) {
+    let limpio = (telefono || '').replace(/\D/g, '');
+    if (limpio.length === 9 && limpio.startsWith('9')) {
+        limpio = '56' + limpio;
+    } else if (limpio.length === 8) {
+        limpio = '569' + limpio;
+    }
+    return limpio;
+}
+
+window.enviarWhatsAppVisita = (id) => {
+    const item = db.agenda.find(a => a.id === id);
+    if (!item) return;
+    const cli = db.clientes.find(c => c.id === item.clienteId);
+    if (!cli) return;
+
+    const telefono = normalizarTelefonoChile(cli.telefono);
+    if (telefono.length < 11) {
+        alert('El cliente no tiene un número de teléfono válido registrado.');
+        return;
+    }
+
+    const srv = db.servicios.find(s => s.id === item.servicioId) || { nombre: 'Mantención de Piscina', valorNeto: 0 };
+    const costos = calcularTotalVisita(item);
+    let mensaje = '';
+
+    if (item.estado === 'Completado') {
+        const insumosTxt = formatearInsumosTexto(item.insumosUsados);
+        mensaje = `Hola *${cli.nombre}*, te enviamos el reporte técnico de tu visita de hoy (${item.fecha}):\n\n` +
+                  `• *Servicio:* ${srv.nombre}\n` +
+                  `• *Cloro Libre:* ${item.cloro}\n` +
+                  `• *Nivel pH:* ${item.ph}\n` +
+                  `• *Insumos aplicados:* ${insumosTxt}\n` +
+                  `• *Observaciones:* ${item.notas}\n\n` +
+                  `*Resumen (${cli.tipoDocumento}):*\n` +
+                  `Neto: ${formatearCLP(costos.neto)} | IVA: ${formatearCLP(costos.iva)}\n` +
+                  `*Total: ${formatearCLP(costos.total)}*\n\n` +
+                  `Saludos, *AquaGestión*.`;
+    } else {
+        mensaje = `Hola *${cli.nombre}*, te recordamos tu visita de mantención de piscina programada:\n\n` +
+                  `• *Fecha:* ${item.fecha}\n` +
+                  `• *Hora:* ${item.hora} hrs\n` +
+                  `• *Servicio:* ${srv.nombre}\n` +
+                  `• *Dirección:* ${cli.direccion}\n\n` +
+                  `Por favor confírmanos disponibilidad de acceso. Saludos, *AquaGestión*.`;
+    }
+
+    window.open(`https://wa.me/${telefono}?text=${encodeURIComponent(mensaje)}`, '_blank');
+};
+
 function calcularTotalVisita(item) {
     const srv = db.servicios.find(s => s.id === item.servicioId) || { valorNeto: 0 };
     const netoInsumos = (item.insumosUsados || []).reduce((acc, u) => {
@@ -162,8 +212,11 @@ function renderizarAgendaYHistorial() {
                         IVA (19%): ${formatearCLP(costos.iva)} | <strong>Total: ${formatearCLP(costos.total)}</strong> (${cli.tipoDocumento})
                     </p>
                 </div>
-                <div class="flex items-center gap-2">
+                <div class="flex flex-wrap items-center gap-2">
                     ${!esCompletado ? `
+                        <button onclick="enviarWhatsAppVisita('${item.id}')" class="bg-green-50 hover:bg-green-100 text-green-700 border border-green-300 text-sm px-3 py-2 rounded-lg font-medium">
+                            Avisar WhatsApp
+                        </button>
                         <button onclick="abrirModalVisita('${item.id}')" class="bg-emerald-600 hover:bg-emerald-700 text-white text-sm px-3 py-2 rounded-lg font-medium">
                             Registrar Visita e Insumos
                         </button>
@@ -173,6 +226,9 @@ function renderizarAgendaYHistorial() {
                             <div class="text-sky-700 font-medium mt-0.5">${formatearInsumosTexto(item.insumosUsados)}</div>
                             <div class="italic text-slate-500 mt-0.5">${item.notas}</div>
                         </div>
+                        <button onclick="enviarWhatsAppVisita('${item.id}')" class="bg-green-600 hover:bg-green-700 text-white text-xs px-3 py-2 rounded-lg font-medium">
+                            Enviar Reporte WA
+                        </button>
                     `}
                 </div>
             </div>
