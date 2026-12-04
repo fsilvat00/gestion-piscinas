@@ -1,17 +1,28 @@
 import { supabase } from './supabaseClient.js';
-import { obtenerDB, crearClienteDB, crearServicioDB, crearQuimicoDB, crearAgendaDB, completarVisitaDB } from './store.js';
+import {
+    obtenerDB,
+    crearClienteDB, actualizarClienteDB, eliminarClienteDB,
+    crearServicioDB, actualizarServicioDB, eliminarServicioDB,
+    crearQuimicoDB, actualizarQuimicoDB, eliminarQuimicoDB,
+    crearAgendaDB, completarVisitaDB, eliminarAgendaDB,
+    crearUsuarioDB, actualizarPerfilDB, eliminarUsuarioDB
+} from './store.js';
 import { calcularTributario, formatearCLP } from './iva.js';
 
-let db = { clientes: [], servicios: [], quimicos: [], agenda: [] };
+let db = { clientes: [], servicios: [], quimicos: [], agenda: [], perfiles: [] };
 let visitaActivaId = null;
+let usuarioActualId = null;
+let esAdmin = false;
 
 async function verificarSesion() {
     const { data: { session } } = await supabase.auth.getSession();
     const pantallaLogin = document.getElementById('pantalla-login');
     if (session) {
+        usuarioActualId = session.user.id;
         pantallaLogin.classList.add('hidden');
         await recargarDatos();
     } else {
+        usuarioActualId = null;
         pantallaLogin.classList.remove('hidden');
     }
 }
@@ -51,29 +62,32 @@ window.cerrarSesion = async () => {
 
 async function recargarDatos() {
     db = await obtenerDB();
+    const perfilActual = db.perfiles.find(p => p.id === usuarioActualId);
+    esAdmin = perfilActual ? perfilActual.rol === 'admin' : false;
+    document.getElementById('nav-usuarios').classList.toggle('hidden', !esAdmin);
+    document.getElementById('badge-rol').textContent = esAdmin ? 'Admin' : 'Técnico';
     renderizarTodo();
 }
 
-const secciones = ['agenda', 'clientes', 'servicios', 'quimicos', 'historial'];
+const secciones = ['agenda', 'clientes', 'servicios', 'quimicos', 'historial', 'usuarios'];
 
 window.cambiarVista = (vista) => {
     secciones.forEach(s => {
         document.getElementById(`vista-${s}`).classList.toggle('hidden', s !== vista);
         const btn = document.getElementById(`nav-${s}`);
-        btn.classList.toggle('bg-sky-600', s === vista);
-        btn.classList.toggle('text-white', s === vista);
-        btn.classList.toggle('text-slate-600', s !== vista);
+        if (btn) {
+            btn.classList.toggle('bg-sky-600', s === vista);
+            btn.classList.toggle('text-white', s === vista);
+            btn.classList.toggle('text-slate-600', s !== vista);
+        }
     });
     renderizarTodo();
 };
 
 function normalizarTelefonoChile(telefono) {
     let limpio = (telefono || '').replace(/\D/g, '');
-    if (limpio.length === 9 && limpio.startsWith('9')) {
-        limpio = '56' + limpio;
-    } else if (limpio.length === 8) {
-        limpio = '569' + limpio;
-    }
+    if (limpio.length === 9 && limpio.startsWith('9')) limpio = '56' + limpio;
+    else if (limpio.length === 8) limpio = '569' + limpio;
     return limpio;
 }
 
@@ -136,6 +150,10 @@ function renderizarClientes() {
             <td class="p-3 font-medium text-slate-800">${c.nombre}<br><span class="text-xs text-slate-500">${c.rut} • ${c.tipoDocumento}</span></td>
             <td class="p-3 text-sm text-slate-600">${c.direccion}<br><span class="text-xs text-sky-600">${c.telefono}</span></td>
             <td class="p-3 text-sm text-slate-600">${c.piscina.volumenM3} m³ • ${c.piscina.revestimiento} (${c.piscina.filtro})</td>
+            <td class="p-3 text-right space-x-2">
+                <button onclick="editarCliente('${c.id}')" class="text-xs text-sky-600 hover:underline font-medium">Editar</button>
+                <button onclick="eliminarCliente('${c.id}')" class="text-xs text-red-600 hover:underline font-medium">Eliminar</button>
+            </td>
         </tr>
     `).join('');
 
@@ -143,6 +161,38 @@ function renderizarClientes() {
         `<option value="${c.id}">${c.nombre} (${c.tipoDocumento})</option>`
     ).join('');
 }
+
+window.editarCliente = (id) => {
+    const c = db.clientes.find(item => item.id === id);
+    if (!c) return;
+    document.getElementById('cli-id').value = c.id;
+    document.getElementById('cli-nombre').value = c.nombre;
+    document.getElementById('cli-rut').value = c.rut;
+    document.getElementById('cli-doc').value = c.tipoDocumento;
+    document.getElementById('cli-tel').value = c.telefono;
+    document.getElementById('cli-dir').value = c.direccion;
+    document.getElementById('cli-m3').value = c.piscina.volumenM3;
+    document.getElementById('cli-rev').value = c.piscina.revestimiento;
+    document.getElementById('cli-filtro').value = c.piscina.filtro;
+
+    document.getElementById('titulo-form-cliente').textContent = 'Editando Cliente';
+    document.getElementById('btn-submit-cli').textContent = 'Actualizar Cliente';
+    document.getElementById('btn-cancelar-cli').classList.remove('hidden');
+};
+
+window.cancelarEdicionCliente = () => {
+    document.getElementById('form-cliente').reset();
+    document.getElementById('cli-id').value = '';
+    document.getElementById('titulo-form-cliente').textContent = 'Nuevo Cliente y Ficha de Piscina';
+    document.getElementById('btn-submit-cli').textContent = 'Guardar Cliente';
+    document.getElementById('btn-cancelar-cli').classList.add('hidden');
+};
+
+window.eliminarCliente = async (id) => {
+    if (!confirm('¿Eliminar este cliente y sus visitas asociadas?')) return;
+    await eliminarClienteDB(id);
+    await recargarDatos();
+};
 
 function renderizarServicios() {
     document.getElementById('tabla-servicios').innerHTML = db.servicios.map(s => {
@@ -153,6 +203,10 @@ function renderizarServicios() {
                 <td class="p-3 text-right text-slate-600">${formatearCLP(trib.neto)}</td>
                 <td class="p-3 text-right text-amber-600">${formatearCLP(trib.iva)}</td>
                 <td class="p-3 text-right font-bold text-slate-900">${formatearCLP(trib.total)}</td>
+                <td class="p-3 text-right space-x-2">
+                    <button onclick="editarServicio('${s.id}')" class="text-xs text-sky-600 hover:underline font-medium">Editar</button>
+                    <button onclick="eliminarServicio('${s.id}')" class="text-xs text-red-600 hover:underline font-medium">Eliminar</button>
+                </td>
             </tr>
         `;
     }).join('');
@@ -162,6 +216,33 @@ function renderizarServicios() {
         return `<option value="${s.id}">${s.nombre} — ${formatearCLP(trib.total)} c/IVA</option>`;
     }).join('');
 }
+
+window.editarServicio = (id) => {
+    const s = db.servicios.find(item => item.id === id);
+    if (!s) return;
+    document.getElementById('srv-id').value = s.id;
+    document.getElementById('srv-nombre').value = s.nombre;
+    document.getElementById('srv-valor').value = s.valorNeto;
+    document.getElementById('srv-incluye-iva').checked = false;
+
+    document.getElementById('titulo-form-servicio').textContent = 'Editando Servicio';
+    document.getElementById('btn-submit-srv').textContent = 'Actualizar Servicio';
+    document.getElementById('btn-cancelar-srv').classList.remove('hidden');
+};
+
+window.cancelarEdicionServicio = () => {
+    document.getElementById('form-servicio').reset();
+    document.getElementById('srv-id').value = '';
+    document.getElementById('titulo-form-servicio').textContent = 'Catálogo de Servicios y Cálculo de IVA (19%)';
+    document.getElementById('btn-submit-srv').textContent = 'Agregar Servicio';
+    document.getElementById('btn-cancelar-srv').classList.add('hidden');
+};
+
+window.eliminarServicio = async (id) => {
+    if (!confirm('¿Eliminar este servicio del catálogo?')) return;
+    await eliminarServicioDB(id);
+    await recargarDatos();
+};
 
 function renderizarQuimicos() {
     document.getElementById('tabla-quimicos').innerHTML = db.quimicos.map(q => {
@@ -173,10 +254,96 @@ function renderizarQuimicos() {
                 <td class="p-3 text-right text-slate-600">${formatearCLP(trib.neto)}</td>
                 <td class="p-3 text-right text-amber-600">${formatearCLP(trib.iva)}</td>
                 <td class="p-3 text-right font-bold text-slate-900">${formatearCLP(trib.total)}</td>
+                <td class="p-3 text-right space-x-2">
+                    <button onclick="editarQuimico('${q.id}')" class="text-xs text-sky-600 hover:underline font-medium">Editar</button>
+                    <button onclick="eliminarQuimico('${q.id}')" class="text-xs text-red-600 hover:underline font-medium">Eliminar</button>
+                </td>
             </tr>
         `;
     }).join('');
 }
+
+window.editarQuimico = (id) => {
+    const q = db.quimicos.find(item => item.id === id);
+    if (!q) return;
+    document.getElementById('quim-id').value = q.id;
+    document.getElementById('quim-nombre').value = q.nombre;
+    document.getElementById('quim-unidad').value = q.unidad;
+    document.getElementById('quim-valor').value = q.valorNeto;
+    document.getElementById('quim-incluye-iva').checked = false;
+
+    document.getElementById('titulo-form-quimico').textContent = 'Editando Químico / Insumo';
+    document.getElementById('btn-submit-quim').textContent = 'Actualizar Insumo';
+    document.getElementById('btn-cancelar-quim').classList.remove('hidden');
+};
+
+window.cancelarEdicionQuimico = () => {
+    document.getElementById('form-quimico').reset();
+    document.getElementById('quim-id').value = '';
+    document.getElementById('titulo-form-quimico').textContent = 'Agregar Químico o Insumo';
+    document.getElementById('btn-submit-quim').textContent = 'Guardar Insumo';
+    document.getElementById('btn-cancelar-quim').classList.add('hidden');
+};
+
+window.eliminarQuimico = async (id) => {
+    if (!confirm('¿Eliminar este químico/insumo?')) return;
+    await eliminarQuimicoDB(id);
+    await recargarDatos();
+};
+
+function renderizarUsuarios() {
+    if (!esAdmin) return;
+    document.getElementById('tabla-usuarios').innerHTML = db.perfiles.map(u => `
+        <tr class="border-b hover:bg-slate-50 text-sm">
+            <td class="p-3 font-medium text-slate-800">${u.nombre}</td>
+            <td class="p-3 text-slate-600">${u.email}</td>
+            <td class="p-3">
+                <span class="text-xs font-semibold px-2 py-0.5 rounded-full ${u.rol === 'admin' ? 'bg-purple-100 text-purple-700' : 'bg-sky-100 text-sky-700'}">
+                    ${u.rol === 'admin' ? 'Administrador' : 'Técnico'}
+                </span>
+            </td>
+            <td class="p-3 text-right space-x-2">
+                <button onclick="editarUsuario('${u.id}')" class="text-xs text-sky-600 hover:underline font-medium">Editar</button>
+                ${u.id !== usuarioActualId ? `<button onclick="eliminarUsuario('${u.id}')" class="text-xs text-red-600 hover:underline font-medium">Eliminar</button>` : ''}
+            </td>
+        </tr>
+    `).join('');
+}
+
+window.editarUsuario = (id) => {
+    const u = db.perfiles.find(item => item.id === id);
+    if (!u) return;
+    document.getElementById('usr-id').value = u.id;
+    document.getElementById('usr-nombre').value = u.nombre;
+    document.getElementById('usr-email').value = u.email;
+    document.getElementById('usr-email').disabled = true;
+    document.getElementById('usr-pass').required = false;
+    document.getElementById('usr-pass').disabled = true;
+    document.getElementById('usr-pass').placeholder = 'Contraseña sin cambios';
+    document.getElementById('usr-rol').value = u.rol;
+
+    document.getElementById('titulo-form-usuario').textContent = 'Editando Perfil de Usuario';
+    document.getElementById('btn-submit-usr').textContent = 'Actualizar Usuario';
+    document.getElementById('btn-cancelar-usr').classList.remove('hidden');
+};
+
+window.cancelarEdicionUsuario = () => {
+    document.getElementById('form-usuario').reset();
+    document.getElementById('usr-id').value = '';
+    document.getElementById('usr-email').disabled = false;
+    document.getElementById('usr-pass').required = true;
+    document.getElementById('usr-pass').disabled = false;
+    document.getElementById('usr-pass').placeholder = 'Contraseña (mín. 6 caracteres)';
+    document.getElementById('titulo-form-usuario').textContent = 'Crear Cuenta de Usuario / Técnico';
+    document.getElementById('btn-submit-usr').textContent = 'Crear Usuario';
+    document.getElementById('btn-cancelar-usr').classList.add('hidden');
+};
+
+window.eliminarUsuario = async (id) => {
+    if (!confirm('¿Eliminar permanentemente esta cuenta de usuario?')) return;
+    await eliminarUsuarioDB(id);
+    await recargarDatos();
+};
 
 function formatearInsumosTexto(insumosUsados = []) {
     if (!insumosUsados.length) return 'Sin insumos adicionales';
@@ -219,6 +386,9 @@ function renderizarAgendaYHistorial() {
                         </button>
                         <button onclick="abrirModalVisita('${item.id}')" class="bg-emerald-600 hover:bg-emerald-700 text-white text-sm px-3 py-2 rounded-lg font-medium">
                             Registrar Visita e Insumos
+                        </button>
+                        <button onclick="eliminarVisita('${item.id}')" class="text-xs text-red-600 hover:underline px-2 py-2">
+                            Eliminar
                         </button>
                     ` : `
                         <div class="text-xs text-right text-slate-600 bg-slate-50 p-2.5 rounded-lg border max-w-xs">
@@ -274,6 +444,12 @@ function renderizarAgendaYHistorial() {
     `;
 }
 
+window.eliminarVisita = async (id) => {
+    if (!confirm('¿Eliminar esta visita agendada?')) return;
+    await eliminarAgendaDB(id);
+    await recargarDatos();
+};
+
 window.abrirModalVisita = (id) => {
     visitaActivaId = id;
     document.getElementById('modal-lista-insumos').innerHTML = db.quimicos.map(q => {
@@ -319,7 +495,8 @@ document.getElementById('form-completar-visita').addEventListener('submit', asyn
 
 document.getElementById('form-cliente').addEventListener('submit', async (e) => {
     e.preventDefault();
-    await crearClienteDB({
+    const id = document.getElementById('cli-id').value;
+    const datos = {
         nombre: document.getElementById('cli-nombre').value,
         rut: document.getElementById('cli-rut').value,
         tipoDocumento: document.getElementById('cli-doc').value,
@@ -330,28 +507,53 @@ document.getElementById('form-cliente').addEventListener('submit', async (e) => 
             revestimiento: document.getElementById('cli-rev').value,
             filtro: document.getElementById('cli-filtro').value
         }
-    });
-    e.target.reset();
+    };
+    if (id) await actualizarClienteDB(id, datos);
+    else await crearClienteDB(datos);
+    cancelarEdicionCliente();
     await recargarDatos();
 });
 
 document.getElementById('form-servicio').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const id = document.getElementById('srv-id').value;
     const { neto } = calcularTributario(document.getElementById('srv-valor').value, document.getElementById('srv-incluye-iva').checked);
-    await crearServicioDB({ nombre: document.getElementById('srv-nombre').value, valorNeto: neto });
-    e.target.reset();
+    const datos = { nombre: document.getElementById('srv-nombre').value, valorNeto: neto };
+    if (id) await actualizarServicioDB(id, datos);
+    else await crearServicioDB(datos);
+    cancelarEdicionServicio();
     await recargarDatos();
 });
 
 document.getElementById('form-quimico').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const id = document.getElementById('quim-id').value;
     const { neto } = calcularTributario(document.getElementById('quim-valor').value, document.getElementById('quim-incluye-iva').checked);
-    await crearQuimicoDB({
+    const datos = {
         nombre: document.getElementById('quim-nombre').value,
         unidad: document.getElementById('quim-unidad').value,
         valorNeto: neto
-    });
-    e.target.reset();
+    };
+    if (id) await actualizarQuimicoDB(id, datos);
+    else await crearQuimicoDB(datos);
+    cancelarEdicionQuimico();
+    await recargarDatos();
+});
+
+document.getElementById('form-usuario').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const id = document.getElementById('usr-id').value;
+    const nombre = document.getElementById('usr-nombre').value.trim();
+    const rol = document.getElementById('usr-rol').value;
+
+    if (id) {
+        await actualizarPerfilDB(id, { nombre, rol });
+    } else {
+        const email = document.getElementById('usr-email').value.trim();
+        const password = document.getElementById('usr-pass').value;
+        await crearUsuarioDB({ nombre, email, password, rol });
+    }
+    cancelarEdicionUsuario();
     await recargarDatos();
 });
 
@@ -426,6 +628,7 @@ function renderizarTodo() {
     renderizarClientes();
     renderizarServicios();
     renderizarQuimicos();
+    renderizarUsuarios();
     renderizarAgendaYHistorial();
 }
 

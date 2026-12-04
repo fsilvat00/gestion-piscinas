@@ -1,4 +1,4 @@
-import { supabase } from './supabaseClient.js';
+import { supabase, supabaseRegistro } from './supabaseClient.js';
 
 function verificarError(error, contexto) {
     if (error) {
@@ -8,11 +8,12 @@ function verificarError(error, contexto) {
 }
 
 export async function obtenerDB() {
-    const [resClientes, resServicios, resQuimicos, resAgenda] = await Promise.all([
+    const [resClientes, resServicios, resQuimicos, resAgenda, resPerfiles] = await Promise.all([
         supabase.from('clientes').select('*').order('created_at', { ascending: false }),
         supabase.from('servicios').select('*').order('created_at', { ascending: true }),
         supabase.from('quimicos').select('*').order('created_at', { ascending: true }),
-        supabase.from('agenda').select('*').order('fecha', { ascending: true })
+        supabase.from('agenda').select('*').order('fecha', { ascending: true }),
+        supabase.from('perfiles').select('*').order('created_at', { ascending: true })
     ]);
 
     return {
@@ -47,7 +48,8 @@ export async function obtenerDB() {
             ph: a.ph,
             insumosUsados: a.insumos_usados || [],
             notas: a.notas
-        }))
+        })),
+        perfiles: resPerfiles.data || []
     };
 }
 
@@ -65,21 +67,53 @@ export async function crearClienteDB(c) {
     verificarError(error, 'Guardar Cliente');
 }
 
+export async function actualizarClienteDB(id, c) {
+    const { error } = await supabase.from('clientes').update({
+        nombre: c.nombre,
+        rut: c.rut,
+        tipo_documento: c.tipoDocumento,
+        telefono: c.telefono,
+        direccion: c.direccion,
+        volumen_m3: c.piscina.volumenM3,
+        revestimiento: c.piscina.revestimiento,
+        filtro: c.piscina.filtro
+    }).eq('id', id);
+    verificarError(error, 'Actualizar Cliente');
+}
+
+export async function eliminarClienteDB(id) {
+    const { error } = await supabase.from('clientes').delete().eq('id', id);
+    verificarError(error, 'Eliminar Cliente');
+}
+
 export async function crearServicioDB(s) {
-    const { error } = await supabase.from('servicios').insert([{
-        nombre: s.nombre,
-        valor_neto: s.valorNeto
-    }]);
+    const { error } = await supabase.from('servicios').insert([{ nombre: s.nombre, valor_neto: s.valorNeto }]);
     verificarError(error, 'Guardar Servicio');
 }
 
+export async function actualizarServicioDB(id, s) {
+    const { error } = await supabase.from('servicios').update({ nombre: s.nombre, valor_neto: s.valorNeto }).eq('id', id);
+    verificarError(error, 'Actualizar Servicio');
+}
+
+export async function eliminarServicioDB(id) {
+    const { error } = await supabase.from('servicios').delete().eq('id', id);
+    verificarError(error, 'Eliminar Servicio');
+}
+
 export async function crearQuimicoDB(q) {
-    const { error } = await supabase.from('quimicos').insert([{
-        nombre: q.nombre,
-        unidad: q.unidad,
-        valor_neto: q.valorNeto
-    }]);
+    const { error } = await supabase.from('quimicos').insert([{ nombre: q.nombre, unidad: q.unidad, valor_neto: q.valorNeto }]);
     verificarError(error, 'Guardar Químico');
+}
+
+export async function actualizarQuimicoDB(id, q) {
+    const { error } = await supabase.from('quimicos').update({ nombre: q.nombre, unidad: q.unidad, valor_neto: q.valorNeto }).eq('id', id);
+    verificarError(error, 'Actualizar Químico');
+}
+
+export async function eliminarQuimicoDB(id) {
+    const { error } = await supabase.from('quimicos').delete().eq('id', id);
+    verificarError(error, 'Eliminar Químico');
 }
 
 export async function crearAgendaDB(a) {
@@ -102,4 +136,28 @@ export async function completarVisitaDB(id, datos) {
         notas: datos.notas
     }).eq('id', id);
     verificarError(error, 'Completar Visita');
+}
+
+export async function eliminarAgendaDB(id) {
+    const { error } = await supabase.from('agenda').delete().eq('id', id);
+    verificarError(error, 'Eliminar Visita');
+}
+
+export async function crearUsuarioDB({ nombre, email, password, rol }) {
+    const { error } = await supabaseRegistro.auth.signUp({
+        email,
+        password,
+        options: { data: { nombre, rol } }
+    });
+    verificarError(error, 'Crear Usuario');
+}
+
+export async function actualizarPerfilDB(id, { nombre, rol }) {
+    const { error } = await supabase.from('perfiles').update({ nombre, rol }).eq('id', id);
+    verificarError(error, 'Actualizar Usuario');
+}
+
+export async function eliminarUsuarioDB(id) {
+    const { error } = await supabase.rpc('eliminar_usuario_admin', { target_user_id: id });
+    verificarError(error, 'Eliminar Usuario');
 }
