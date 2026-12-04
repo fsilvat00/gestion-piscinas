@@ -12,6 +12,7 @@ import { calcularTributario, formatearCLP } from './iva.js';
 let db = { clientes: [], servicios: [], quimicos: [], agenda: [], perfiles: [] };
 let visitaActivaId = null;
 let usuarioActualId = null;
+let usuarioActualEmail = null;
 let esAdmin = false;
 
 async function verificarSesion() {
@@ -19,10 +20,12 @@ async function verificarSesion() {
     const pantallaLogin = document.getElementById('pantalla-login');
     if (session) {
         usuarioActualId = session.user.id;
+        usuarioActualEmail = (session.user.email || '').toLowerCase();
         pantallaLogin.classList.add('hidden');
         await recargarDatos();
     } else {
         usuarioActualId = null;
+        usuarioActualEmail = null;
         pantallaLogin.classList.remove('hidden');
     }
 }
@@ -62,7 +65,9 @@ window.cerrarSesion = async () => {
 
 async function recargarDatos() {
     db = await obtenerDB();
-    const perfilActual = db.perfiles.find(p => p.id === usuarioActualId);
+    const perfilActual = db.perfiles.find(
+        p => p.id === usuarioActualId || (p.email || '').toLowerCase() === usuarioActualEmail
+    );
     esAdmin = perfilActual ? perfilActual.rol === 'admin' : false;
     document.getElementById('nav-usuarios').classList.toggle('hidden', !esAdmin);
     document.getElementById('badge-rol').textContent = esAdmin ? 'Admin' : 'Técnico';
