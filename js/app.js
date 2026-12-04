@@ -16,6 +16,14 @@ let usuarioActualEmail = null;
 let perfilActivo = null;
 let esAdmin = false;
 
+function obtenerFechaHoyLocal() {
+    const hoy = new Date();
+    const y = hoy.getFullYear();
+    const m = String(hoy.getMonth() + 1).padStart(2, '0');
+    const d = String(hoy.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+}
+
 async function verificarSesion() {
     const { data: { session } } = await supabase.auth.getSession();
     const pantallaLogin = document.getElementById('pantalla-login');
@@ -76,7 +84,7 @@ async function recargarDatos() {
     renderizarTodo();
 }
 
-const secciones = ['agenda', 'clientes', 'servicios', 'quimicos', 'historial', 'usuarios'];
+const secciones = ['home', 'agenda', 'clientes', 'servicios', 'quimicos', 'historial', 'usuarios'];
 
 window.cambiarVista = (vista) => {
     secciones.forEach(s => {
@@ -152,6 +160,83 @@ function calcularTotalVisita(item) {
         netoInsumos,
         ...calcularTributario(srv.valorNeto + netoInsumos, false)
     };
+}
+
+function crearTarjetaVisitaHTML(item, mostrarDireccion = false) {
+    const cli = db.clientes.find(c => c.id === item.clienteId) || { nombre: 'Desconocido', tipoDocumento: '-', direccion: '' };
+    const srv = db.servicios.find(s => s.id === item.servicioId) || { nombre: 'Servicio', valorNeto: 0 };
+    const costos = calcularTotalVisita(item);
+    const esCompletado = item.estado === 'Completado';
+
+    return `
+        <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col md:flex-row justify-between gap-4">
+            <div>
+                <div class="flex items-center gap-2">
+                    <span class="text-xs font-bold px-2.5 py-0.5 rounded-full ${esCompletado ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}">
+                        ${item.estado}
+                    </span>
+                    <span class="text-sm font-semibold text-slate-700">${item.fecha} • ${item.hora} hrs</span>
+                </div>
+                <h4 class="font-bold text-slate-900 mt-1">${cli.nombre}</h4>
+                <p class="text-sm text-slate-600">${srv.nombre}${mostrarDireccion && cli.direccion ? ` — <span class="text-slate-500">${cli.direccion}</span>` : ''}</p>
+                <p class="text-xs text-slate-500 mt-1">
+                    Servicio: ${formatearCLP(costos.netoServicio)} + Insumos: ${formatearCLP(costos.netoInsumos)} | 
+                    IVA (19%): ${formatearCLP(costos.iva)} | <strong>Total: ${formatearCLP(costos.total)}</strong> (${cli.tipoDocumento})
+                </p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+                ${!esCompletado ? `
+                    <button onclick="enviarWhatsAppVisita('${item.id}')" class="bg-green-50 hover:bg-green-100 text-green-700 border border-green-300 text-sm px-3 py-2 rounded-lg font-medium">
+                        Avisar WhatsApp
+                    </button>
+                    <button onclick="abrirModalVisita('${item.id}')" class="bg-emerald-600 hover:bg-emerald-700 text-white text-sm px-3 py-2 rounded-lg font-medium">
+                        Registrar Visita e Insumos
+                    </button>
+                    <button onclick="eliminarVisita('${item.id}')" class="text-xs text-red-600 hover:underline px-2 py-2">
+                        Eliminar
+                    </button>
+                ` : `
+                    <div class="text-xs text-right text-slate-600 bg-slate-50 p-2.5 rounded-lg border max-w-xs">
+                        <div>Cloro: <strong>${item.cloro}</strong> | pH: <strong>${item.ph}</strong></div>
+                        <div class="text-sky-700 font-medium mt-0.5">${formatearInsumosTexto(item.insumosUsados)}</div>
+                        <div class="italic text-slate-500 mt-0.5">${item.notas}</div>
+                    </div>
+                    <button onclick="enviarWhatsAppVisita('${item.id}')" class="bg-green-600 hover:bg-green-700 text-white text-xs px-3 py-2 rounded-lg font-medium">
+                        Enviar Reporte WA
+                    </button>
+                `}
+            </div>
+        </div>
+    `;
+}
+
+function renderizarHome() {
+    const fechaHoy = obtenerFechaHoyLocal();
+    const citasHoy = db.agenda
+        .filter(item => item.fecha === fechaHoy)
+        .sort((a, b) => (a.hora || '').localeCompare(b.hora || ''));
+
+    const pendientes = citasHoy.filter(c => c.estado !== 'Completado').length;
+    const completadas = citasHoy.filter(c => c.estado === 'Completado').length;
+
+    const fechaLegible = new Date().toLocaleDateString('es-CL', {
+        weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
+    });
+    document.getElementById('subtitulo-hoy').textContent = fechaLegible.charAt(0).toUpperCase() + fechaLegible.slice(1);
+    document.getElementById('resumen-hoy').textContent = `${citasHoy.length} citas hoy (${pendientes} pendientes • ${completadas} completadas)`;
+
+    const contenedor = document.getElementById('lista-citas-hoy');
+    if (!citasHoy.length) {
+        contenedor.innerHTML = `
+            <div class="bg-white p-8 rounded-xl border border-slate-200 text-center space-y-2">
+                <p class="font-medium text-slate-700">No hay visitas programadas para hoy.</p>
+                <p class="text-xs text-slate-500">Puedes agendar una nueva visita o revisar las próximas fechas en Calendario.</p>
+            </div>
+        `;
+        return;
+    }
+
+    contenedor.innerHTML = citasHoy.map(item => crearTarjetaVisitaHTML(item, true)).join('');
 }
 
 function renderizarClientes() {
@@ -369,53 +454,7 @@ function renderizarAgendaYHistorial() {
     const listaAgenda = document.getElementById('lista-agenda');
     const tablaHistorial = document.getElementById('tabla-historial');
 
-    listaAgenda.innerHTML = db.agenda.map(item => {
-        const cli = db.clientes.find(c => c.id === item.clienteId) || { nombre: 'Desconocido', tipoDocumento: '-' };
-        const srv = db.servicios.find(s => s.id === item.servicioId) || { nombre: 'Servicio', valorNeto: 0 };
-        const costos = calcularTotalVisita(item);
-        const esCompletado = item.estado === 'Completado';
-
-        return `
-            <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col md:flex-row justify-between gap-4">
-                <div>
-                    <div class="flex items-center gap-2">
-                        <span class="text-xs font-bold px-2.5 py-0.5 rounded-full ${esCompletado ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}">
-                            ${item.estado}
-                        </span>
-                        <span class="text-sm font-semibold text-slate-700">${item.fecha} • ${item.hora}</span>
-                    </div>
-                    <h4 class="font-bold text-slate-900 mt-1">${cli.nombre}</h4>
-                    <p class="text-sm text-slate-600">${srv.nombre}</p>
-                    <p class="text-xs text-slate-500 mt-1">
-                        Servicio: ${formatearCLP(costos.netoServicio)} + Insumos: ${formatearCLP(costos.netoInsumos)} | 
-                        IVA (19%): ${formatearCLP(costos.iva)} | <strong>Total: ${formatearCLP(costos.total)}</strong> (${cli.tipoDocumento})
-                    </p>
-                </div>
-                <div class="flex flex-wrap items-center gap-2">
-                    ${!esCompletado ? `
-                        <button onclick="enviarWhatsAppVisita('${item.id}')" class="bg-green-50 hover:bg-green-100 text-green-700 border border-green-300 text-sm px-3 py-2 rounded-lg font-medium">
-                            Avisar WhatsApp
-                        </button>
-                        <button onclick="abrirModalVisita('${item.id}')" class="bg-emerald-600 hover:bg-emerald-700 text-white text-sm px-3 py-2 rounded-lg font-medium">
-                            Registrar Visita e Insumos
-                        </button>
-                        <button onclick="eliminarVisita('${item.id}')" class="text-xs text-red-600 hover:underline px-2 py-2">
-                            Eliminar
-                        </button>
-                    ` : `
-                        <div class="text-xs text-right text-slate-600 bg-slate-50 p-2.5 rounded-lg border max-w-xs">
-                            <div>Cloro: <strong>${item.cloro}</strong> | pH: <strong>${item.ph}</strong></div>
-                            <div class="text-sky-700 font-medium mt-0.5">${formatearInsumosTexto(item.insumosUsados)}</div>
-                            <div class="italic text-slate-500 mt-0.5">${item.notas}</div>
-                        </div>
-                        <button onclick="enviarWhatsAppVisita('${item.id}')" class="bg-green-600 hover:bg-green-700 text-white text-xs px-3 py-2 rounded-lg font-medium">
-                            Enviar Reporte WA
-                        </button>
-                    `}
-                </div>
-            </div>
-        `;
-    }).join('');
+    listaAgenda.innerHTML = db.agenda.map(item => crearTarjetaVisitaHTML(item, false)).join('');
 
     const completados = db.agenda.filter(i => i.estado === 'Completado');
     let sumaNeto = 0, sumaIva = 0, sumaTotal = 0;
@@ -579,7 +618,7 @@ document.getElementById('form-agenda').addEventListener('submit', async (e) => {
         servicioId: document.getElementById('ag-servicio').value
     });
     e.target.reset();
-    document.getElementById('ag-fecha').value = new Date().toISOString().split('T')[0];
+    document.getElementById('ag-fecha').value = obtenerFechaHoyLocal();
     await recargarDatos();
 });
 
@@ -634,10 +673,11 @@ window.exportarExcel = () => {
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(datosClientes), 'Clientes');
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(datosQuimicos), 'Quimicos_Insumos');
 
-    XLSX.writeFile(wb, `AquaGestion_Reporte_${new Date().toISOString().split('T')[0]}.xlsx`);
+    XLSX.writeFile(wb, `AquaGestion_Reporte_${obtenerFechaHoyLocal()}.xlsx`);
 };
 
 function renderizarTodo() {
+    renderizarHome();
     renderizarClientes();
     renderizarServicios();
     renderizarQuimicos();
@@ -645,5 +685,5 @@ function renderizarTodo() {
     renderizarAgendaYHistorial();
 }
 
-document.getElementById('ag-fecha').value = new Date().toISOString().split('T')[0];
+document.getElementById('ag-fecha').value = obtenerFechaHoyLocal();
 verificarSesion();
