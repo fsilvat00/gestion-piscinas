@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AquaGestión — Administración de Piscinas</title>
+    <link rel="manifest" href="./manifest.json">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen">
+
+    <!-- PANTALLA DE LOGIN -->
+    <div id="pantalla-login" class="fixed inset-0 bg-slate-900 flex items-center justify-center p-4 z-50">
+        <div class="bg-white rounded-2xl max-w-sm w-full p-6 space-y-4 shadow-2xl">
+            <div class="flex items-center gap-2">
+                <span class="bg-sky-600 text-white font-bold px-2.5 py-1 rounded-lg">AQ</span>
+                <h2 class="font-bold text-lg text-slate-900">AquaGestión — Acceso</h2>
+            </div>
+            <p class="text-xs text-slate-500">Ingresa tus credenciales para acceder al sistema.</p>
+            <form id="form-login" onsubmit="event.preventDefault()" class="space-y-3">
+                <input type="email" id="login-email" placeholder="Correo electrónico" required class="w-full border rounded-lg px-3 py-2 text-sm">
+                <input type="password" id="login-pass" placeholder="Contraseña" required class="w-full border rounded-lg px-3 py-2 text-sm">
+                <p id="login-error" class="text-xs text-red-600 hidden"></p>
+                <button type="submit" class="w-full bg-sky-600 hover:bg-sky-700 text-white font-medium rounded-lg py-2 text-sm">Ingresar</button>
+            </form>
+        </div>
+    </div>
+
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-10">
+        <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2">
+                <span class="bg-sky-600 text-white font-bold px-2.5 py-1 rounded-lg">AQ</span>
+                <h1 class="font-bold text-lg text-slate-900">AquaGestión <span class="text-xs font-normal text-slate-500">Piscinas</span></h1>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+                <nav class="flex flex-wrap gap-1 bg-slate-100 p-1 rounded-xl">
+                    <button id="nav-agenda" onclick="cambiarVista('agenda')" class="px-3 py-1.5 rounded-lg text-sm font-medium bg-sky-600 text-white">Calendario</button>
+                    <button id="nav-clientes" onclick="cambiarVista('clientes')" class="px-3 py-1.5 rounded-lg text-sm font-medium text-slate-600">Clientes</button>
+                    <button id="nav-servicios" onclick="cambiarVista('servicios')" class="px-3 py-1.5 rounded-lg text-sm font-medium text-slate-600">Servicios</button>
+                    <button id="nav-quimicos" onclick="cambiarVista('quimicos')" class="px-3 py-1.5 rounded-lg text-sm font-medium text-slate-600">Químicos & Insumos</button>
+                    <button id="nav-historial" onclick="cambiarVista('historial')" class="px-3 py-1.5 rounded-lg text-sm font-medium text-slate-600">Historial & Excel</button>
+                </nav>
+                <button onclick="cerrarSesion()" class="px-3 py-1.5 rounded-lg text-sm font-medium bg-red-50 text-red-600 hover:bg-red-100 border border-red-200">
+                    Salir
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main class="max-w-6xl mx-auto px-4 py-6">
+
+        <!-- VISTA AGENDA -->
+        <section id="vista-agenda" class="space-y-6">
+            <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+                <h2 class="font-bold text-slate-800 mb-3">Agendar Nueva Visita</h2>
+                <form id="form-agenda" onsubmit="event.preventDefault()" class="grid grid-cols-1 md:grid-cols-5 gap-3">
+                    <input type="date" id="ag-fecha" required class="border rounded-lg px-3 py-2 text-sm">
+                    <input type="time" id="ag-hora" value="10:00" required class="border rounded-lg px-3 py-2 text-sm">
+                    <select id="ag-cliente" required class="border rounded-lg px-3 py-2 text-sm"></select>
+                    <select id="ag-servicio" required class="border rounded-lg px-3 py-2 text-sm"></select>
+                    <button type="submit" class="bg-sky-600 hover:bg-sky-700 text-white font-medium rounded-lg px-4 py-2 text-sm">Agendar</button>
+                </form>
+            </div>
+            <div id="lista-agenda" class="space-y-3"></div>
+        </section>
+
+        <!-- VISTA CLIENTES -->
+        <section id="vista-clientes" class="hidden space-y-6">
+            <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+                <h2 class="font-bold text-slate-800 mb-3">Nuevo Cliente y Ficha de Piscina</h2>
+                <form id="form-cliente" onsubmit="event.preventDefault()" class="grid grid-cols-1 md:grid-cols-4 gap-3">
+                    <input type="text" id="cli-nombre" placeholder="Nombre o Razón Social" required class="border rounded-lg px-3 py-2 text-sm">
+                    <input type="text" id="cli-rut" placeholder="RUT (ej. 12.345.678-9)" required class="border rounded-lg px-3 py-2 text-sm">
+                    <select id="cli-doc" class="border rounded-lg px-3 py-2 text-sm">
+                        <option value="Boleta">Boleta Electrónica</option>
+                        <option value="Factura">Factura Electrónica</option>
+                    </select>
+                    <input type="text" id="cli-tel" placeholder="Teléfono (+56 9...)" required class="border rounded-lg px-3 py-2 text-sm">
+                    <input type="text" id="cli-dir" placeholder="Dirección / Comuna" required class="border rounded-lg px-3 py-2 text-sm md:col-span-2">
+                    <input type="number" id="cli-m3" placeholder="Volumen Piscina (m³)" required class="border rounded-lg px-3 py-2 text-sm">
+                    <select id="cli-rev" class="border rounded-lg px-3 py-2 text-sm">
+                        <option value="Fibra de Vidrio">Fibra de Vidrio</option>
+                        <option value="Hormigón Pintado">Hormigón Pintado</option>
+                        <option value="Fulget">Fulget</option>
+                        <option value="Mosaico">Mosaico</option>
+                    </select>
+                    <select id="cli-filtro" class="border rounded-lg px-3 py-2 text-sm">
+                        <option value="Arena">Filtro de Arena</option>
+                        <option value="Cartucho">Filtro de Cartucho</option>
+                        <option value="Diatomeas">Filtro de Diatomeas</option>
+                    </select>
+                    <button type="submit" class="bg-sky-600 hover:bg-sky-700 text-white font-medium rounded-lg px-4 py-2 text-sm md:col-span-3">Guardar Cliente</button>
+                </form>
+            </div>
+            <div class="bg-white rounded-xl border border-slate-200 overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                    <thead class="bg-slate-50 text-xs uppercase text-slate-500 border-b">
+                        <tr>
+                            <th class="p-3">Cliente / RUT</th>
+                            <th class="p-3">Contacto</th>
+                            <th class="p-3">Especificaciones Piscina</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tabla-clientes"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- VISTA SERVICIOS & IVA -->
+        <section id="vista-servicios" class="hidden space-y-6">
+            <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+                <h2 class="font-bold text-slate-800 mb-3">Catálogo de Servicios y Cálculo de IVA (19%)</h2>
+                <form id="form-servicio" onsubmit="event.preventDefault()" class="grid grid-cols-1 md:grid-cols-4 gap-3 items-center">
+                    <input type="text" id="srv-nombre" placeholder="Nombre del servicio" required class="border rounded-lg px-3 py-2 text-sm md:col-span-2">
+                    <input type="number" id="srv-valor" placeholder="Valor en CLP" required class="border rounded-lg px-3 py-2 text-sm">
+                    <label class="flex items-center gap-2 text-sm text-slate-600">
+                        <input type="checkbox" id="srv-incluye-iva"> El monto ya incluye IVA
+                    </label>
+                    <button type="submit" class="bg-sky-600 hover:bg-sky-700 text-white font-medium rounded-lg px-4 py-2 text-sm md:col-span-4">Agregar Servicio</button>
+                </form>
+            </div>
+            <div class="bg-white rounded-xl border border-slate-200 overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                    <thead class="bg-slate-50 text-xs uppercase text-slate-500 border-b">
+                        <tr>
+                            <th class="p-3">Servicio</th>
+                            <th class="p-3 text-right">Valor Neto</th>
+                            <th class="p-3 text-right">IVA (19%)</th>
+                            <th class="p-3 text-right">Total Bruto</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tabla-servicios"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- VISTA QUÍMICOS & INSUMOS -->
+        <section id="vista-quimicos" class="hidden space-y-6">
+            <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+                <h2 class="font-bold text-slate-800 mb-3">Agregar Químico o Insumo</h2>
+                <form id="form-quimico" onsubmit="event.preventDefault()" class="grid grid-cols-1 md:grid-cols-5 gap-3 items-center">
+                    <input type="text" id="quim-nombre" placeholder="Nombre (ej. Cloro Triple Acción)" required class="border rounded-lg px-3 py-2 text-sm md:col-span-2">
+                    <select id="quim-unidad" class="border rounded-lg px-3 py-2 text-sm">
+                        <option value="Tableta">Por Tableta</option>
+                        <option value="Kg">Por Kilogramo (Kg)</option>
+                        <option value="Litro">Por Litro (L)</option>
+                        <option value="Unidad">Por Unidad</option>
+                    </select>
+                    <input type="number" id="quim-valor" placeholder="Precio CLP" required class="border rounded-lg px-3 py-2 text-sm">
+                    <label class="flex items-center gap-2 text-sm text-slate-600">
+                        <input type="checkbox" id="quim-incluye-iva"> Incluye IVA
+                    </label>
+                    <button type="submit" class="bg-sky-600 hover:bg-sky-700 text-white font-medium rounded-lg px-4 py-2 text-sm md:col-span-5">Guardar Insumo</button>
+                </form>
+            </div>
+            <div class="bg-white rounded-xl border border-slate-200 overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                    <thead class="bg-slate-50 text-xs uppercase text-slate-500 border-b">
+                        <tr>
+                            <th class="p-3">Químico / Insumo</th>
+                            <th class="p-3">Unidad</th>
+                            <th class="p-3 text-right">Valor Neto</th>
+                            <th class="p-3 text-right">IVA (19%)</th>
+                            <th class="p-3 text-right">Total Bruto</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tabla-quimicos"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- VISTA HISTORIAL -->
+        <section id="vista-historial" class="hidden space-y-6">
+            <div id="resumen-tributario" class="bg-white p-4 rounded-xl border border-slate-200 flex flex-wrap justify-between items-center gap-4 text-sm"></div>
+            <div class="bg-white rounded-xl border border-slate-200 overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                    <thead class="bg-slate-50 text-xs uppercase text-slate-500 border-b">
+                        <tr>
+                            <th class="p-3">Fecha</th>
+                            <th class="p-3">Cliente</th>
+                            <th class="p-3">Detalle, Insumos y Bitácora</th>
+                            <th class="p-3 text-right">Neto</th>
+                            <th class="p-3 text-right">IVA</th>
+                            <th class="p-3 text-right">Total</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tabla-historial"></tbody>
+                </table>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- MODAL COMPLETAR VISITA E INSUMOS -->
+    <div id="modal-visita" class="hidden fixed inset-0 bg-slate-900/50 flex items-center justify-center p-4 z-50">
+        <div class="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl">
+            <h3 class="font-bold text-lg text-slate-900">Registrar Visita en Terreno</h3>
+            <form id="form-completar-visita" onsubmit="event.preventDefault()" class="space-y-4">
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="text-xs font-semibold text-slate-600">Cloro Libre</label>
+                        <input type="text" id="vis-cloro" value="1.5 ppm" required class="w-full border rounded-lg px-3 py-2 text-sm mt-1">
+                    </div>
+                    <div>
+                        <label class="text-xs font-semibold text-slate-600">Nivel pH</label>
+                        <input type="text" id="vis-ph" value="7.4" required class="w-full border rounded-lg px-3 py-2 text-sm mt-1">
+                    </div>
+                </div>
+                <div>
+                    <label class="text-xs font-semibold text-slate-600 block mb-2">Químicos e Insumos Utilizados (Se suman al cobro)</label>
+                    <div id="modal-lista-insumos" class="max-h-40 overflow-y-auto space-y-2 border rounded-lg p-3 bg-slate-50"></div>
+                </div>
+                <div>
+                    <label class="text-xs font-semibold text-slate-600">Observaciones Técnicas</label>
+                    <input type="text" id="vis-notas" value="Limpieza completa y niveles estables." class="w-full border rounded-lg px-3 py-2 text-sm mt-1">
+                </div>
+                <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" onclick="cerrarModalVisita()" class="px-4 py-2 text-sm text-slate-600 hover:bg-slate-100 rounded-lg">Cancelar</button>
+                    <button type="submit" class="px-4 py-2 text-sm bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-lg">Finalizar y Calcular</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script type="module" src="./js/app.js"></script>
+</body>
+</html>

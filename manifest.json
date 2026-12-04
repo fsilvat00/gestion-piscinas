@@ -1,0 +1,15 @@
+{
+  "name": "AquaGestión - Mantenimiento de Piscinas",
+  "short_name": "AquaGestión",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#0284c7",
+  "icons": [
+    {
+      "src": "https://cdn-icons-png.flaticon.com/512/2784/2784403.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
