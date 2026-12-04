@@ -1,5 +1,12 @@
 import { supabase } from './supabaseClient.js';
 
+function verificarError(error, contexto) {
+    if (error) {
+        alert(`Error en ${contexto}: ${error.message}`);
+        throw error;
+    }
+}
+
 export async function obtenerDB() {
     const [resClientes, resServicios, resQuimicos, resAgenda] = await Promise.all([
         supabase.from('clientes').select('*').order('created_at', { ascending: false }),
@@ -45,7 +52,7 @@ export async function obtenerDB() {
 }
 
 export async function crearClienteDB(c) {
-    await supabase.from('clientes').insert([{
+    const { error } = await supabase.from('clientes').insert([{
         nombre: c.nombre,
         rut: c.rut,
         tipo_documento: c.tipoDocumento,
@@ -55,32 +62,44 @@ export async function crearClienteDB(c) {
         revestimiento: c.piscina.revestimiento,
         filtro: c.piscina.filtro
     }]);
+    verificarError(error, 'Guardar Cliente');
 }
 
 export async function crearServicioDB(s) {
-    await supabase.from('servicios').insert([{ nombre: s.nombre, valor_neto: s.valorNeto }]);
+    const { error } = await supabase.from('servicios').insert([{
+        nombre: s.nombre,
+        valor_neto: s.valorNeto
+    }]);
+    verificarError(error, 'Guardar Servicio');
 }
 
 export async function crearQuimicoDB(q) {
-    await supabase.from('quimicos').insert([{ nombre: q.nombre, unidad: q.unidad, valor_neto: q.valorNeto }]);
+    const { error } = await supabase.from('quimicos').insert([{
+        nombre: q.nombre,
+        unidad: q.unidad,
+        valor_neto: q.valorNeto
+    }]);
+    verificarError(error, 'Guardar Químico');
 }
 
 export async function crearAgendaDB(a) {
-    await supabase.from('agenda').insert([{
+    const { error } = await supabase.from('agenda').insert([{
         fecha: a.fecha,
         hora: a.hora,
         cliente_id: a.clienteId,
         servicio_id: a.servicioId,
         estado: 'Programado'
     }]);
+    verificarError(error, 'Agendar Visita');
 }
 
 export async function completarVisitaDB(id, datos) {
-    await supabase.from('agenda').update({
+    const { error } = await supabase.from('agenda').update({
         estado: 'Completado',
         cloro: datos.cloro,
         ph: datos.ph,
         insumos_usados: datos.insumosUsados,
         notas: datos.notas
     }).eq('id', id);
+    verificarError(error, 'Completar Visita');
 }
