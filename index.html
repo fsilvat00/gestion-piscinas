@@ -51,7 +51,6 @@
 
     <main class="max-w-6xl mx-auto px-4 py-6">
 
-        <!-- VISTA AGENDA -->
         <section id="vista-agenda" class="space-y-6">
             <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
                 <h2 class="font-bold text-slate-800 mb-3">Agendar Nueva Visita</h2>
@@ -66,7 +65,6 @@
             <div id="lista-agenda" class="space-y-3"></div>
         </section>
 
-        <!-- VISTA CLIENTES -->
         <section id="vista-clientes" class="hidden space-y-6">
             <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
                 <div class="flex justify-between items-center mb-3">
@@ -113,7 +111,6 @@
             </div>
         </section>
 
-        <!-- VISTA SERVICIOS & IVA -->
         <section id="vista-servicios" class="hidden space-y-6">
             <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
                 <div class="flex justify-between items-center mb-3">
@@ -146,7 +143,6 @@
             </div>
         </section>
 
-        <!-- VISTA QUÍMICOS & INSUMOS -->
         <section id="vista-quimicos" class="hidden space-y-6">
             <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
                 <div class="flex justify-between items-center mb-3">
@@ -186,7 +182,6 @@
             </div>
         </section>
 
-        <!-- VISTA HISTORIAL -->
         <section id="vista-historial" class="hidden space-y-6">
             <div id="resumen-tributario" class="bg-white p-4 rounded-xl border border-slate-200 flex flex-wrap justify-between items-center gap-4 text-sm"></div>
             <div class="bg-white rounded-xl border border-slate-200 overflow-x-auto">
@@ -206,23 +201,23 @@
             </div>
         </section>
 
-        <!-- VISTA USUARIOS (SOLO ADMIN) -->
         <section id="vista-usuarios" class="hidden space-y-6">
             <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
                 <div class="flex justify-between items-center mb-3">
                     <h2 id="titulo-form-usuario" class="font-bold text-slate-800">Crear Cuenta de Usuario / Técnico</h2>
                     <button type="button" id="btn-cancelar-usr" onclick="cancelarEdicionUsuario()" class="hidden text-xs text-slate-500 underline">Cancelar edición</button>
                 </div>
-                <form id="form-usuario" onsubmit="event.preventDefault()" class="grid grid-cols-1 md:grid-cols-4 gap-3">
+                <form id="form-usuario" onsubmit="event.preventDefault()" class="grid grid-cols-1 md:grid-cols-5 gap-3">
                     <input type="hidden" id="usr-id">
                     <input type="text" id="usr-nombre" placeholder="Nombre completo" required class="border rounded-lg px-3 py-2 text-sm">
                     <input type="email" id="usr-email" placeholder="Correo electrónico" required class="border rounded-lg px-3 py-2 text-sm">
+                    <input type="text" id="usr-tel" placeholder="Teléfono WhatsApp (+56 9...)" required class="border rounded-lg px-3 py-2 text-sm">
                     <input type="password" id="usr-pass" placeholder="Contraseña (mín. 6 caracteres)" required class="border rounded-lg px-3 py-2 text-sm">
                     <select id="usr-rol" class="border rounded-lg px-3 py-2 text-sm">
                         <option value="tecnico">Técnico en Terreno</option>
                         <option value="admin">Administrador</option>
                     </select>
-                    <button type="submit" id="btn-submit-usr" class="bg-sky-600 hover:bg-sky-700 text-white font-medium rounded-lg px-4 py-2 text-sm md:col-span-4">Crear Usuario</button>
+                    <button type="submit" id="btn-submit-usr" class="bg-sky-600 hover:bg-sky-700 text-white font-medium rounded-lg px-4 py-2 text-sm md:col-span-5">Crear Usuario</button>
                 </form>
             </div>
             <div class="bg-white rounded-xl border border-slate-200 overflow-x-auto">
@@ -231,6 +226,7 @@
                         <tr>
                             <th class="p-3">Nombre</th>
                             <th class="p-3">Correo</th>
+                            <th class="p-3">Teléfono WhatsApp</th>
                             <th class="p-3">Rol</th>
                             <th class="p-3 text-right">Acciones</th>
                         </tr>
@@ -242,7 +238,6 @@
 
     </main>
 
-    <!-- MODAL COMPLETAR VISITA E INSUMOS -->
     <div id="modal-visita" class="hidden fixed inset-0 bg-slate-900/50 flex items-center justify-center p-4 z-50">
         <div class="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl">
             <h3 class="font-bold text-lg text-slate-900">Registrar Visita en Terreno</h3>

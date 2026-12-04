@@ -143,17 +143,17 @@ export async function eliminarAgendaDB(id) {
     verificarError(error, 'Eliminar Visita');
 }
 
-export async function crearUsuarioDB({ nombre, email, password, rol }) {
+export async function crearUsuarioDB({ nombre, email, telefono, password, rol }) {
     const { error } = await supabaseRegistro.auth.signUp({
         email,
         password,
-        options: { data: { nombre, rol } }
+        options: { data: { nombre, telefono, rol } }
     });
     verificarError(error, 'Crear Usuario');
 }
 
-export async function actualizarPerfilDB(id, { nombre, rol }) {
-    const { error } = await supabase.from('perfiles').update({ nombre, rol }).eq('id', id);
+export async function actualizarPerfilDB(id, { nombre, telefono, rol }) {
+    const { error } = await supabase.from('perfiles').update({ nombre, telefono, rol }).eq('id', id);
     verificarError(error, 'Actualizar Usuario');
 }
 

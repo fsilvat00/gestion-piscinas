@@ -13,6 +13,7 @@ let db = { clientes: [], servicios: [], quimicos: [], agenda: [], perfiles: [] }
 let visitaActivaId = null;
 let usuarioActualId = null;
 let usuarioActualEmail = null;
+let perfilActivo = null;
 let esAdmin = false;
 
 async function verificarSesion() {
@@ -26,6 +27,7 @@ async function verificarSesion() {
     } else {
         usuarioActualId = null;
         usuarioActualEmail = null;
+        perfilActivo = null;
         pantallaLogin.classList.remove('hidden');
     }
 }
@@ -65,10 +67,10 @@ window.cerrarSesion = async () => {
 
 async function recargarDatos() {
     db = await obtenerDB();
-    const perfilActual = db.perfiles.find(
+    perfilActivo = db.perfiles.find(
         p => p.id === usuarioActualId || (p.email || '').toLowerCase() === usuarioActualEmail
-    );
-    esAdmin = perfilActual ? perfilActual.rol === 'admin' : false;
+    ) || null;
+    esAdmin = perfilActivo ? perfilActivo.rol === 'admin' : false;
     document.getElementById('nav-usuarios').classList.toggle('hidden', !esAdmin);
     document.getElementById('badge-rol').textContent = esAdmin ? 'Admin' : 'Técnico';
     renderizarTodo();
@@ -110,6 +112,9 @@ window.enviarWhatsAppVisita = (id) => {
 
     const srv = db.servicios.find(s => s.id === item.servicioId) || { nombre: 'Mantención de Piscina', valorNeto: 0 };
     const costos = calcularTotalVisita(item);
+    const firmaContacto = perfilActivo
+        ? `${perfilActivo.nombre}${perfilActivo.telefono ? ` (${perfilActivo.telefono})` : ''}`
+        : 'AquaGestión';
     let mensaje = '';
 
     if (item.estado === 'Completado') {
@@ -123,14 +128,14 @@ window.enviarWhatsAppVisita = (id) => {
                   `*Resumen (${cli.tipoDocumento}):*\n` +
                   `Neto: ${formatearCLP(costos.neto)} | IVA: ${formatearCLP(costos.iva)}\n` +
                   `*Total: ${formatearCLP(costos.total)}*\n\n` +
-                  `Saludos, *AquaGestión*.`;
+                  `Saludos, *${firmaContacto}* — *AquaGestión*.`;
     } else {
         mensaje = `Hola *${cli.nombre}*, te recordamos tu visita de mantención de piscina programada:\n\n` +
                   `• *Fecha:* ${item.fecha}\n` +
                   `• *Hora:* ${item.hora} hrs\n` +
                   `• *Servicio:* ${srv.nombre}\n` +
                   `• *Dirección:* ${cli.direccion}\n\n` +
-                  `Por favor confírmanos disponibilidad de acceso. Saludos, *AquaGestión*.`;
+                  `Por favor confírmanos disponibilidad de acceso. Saludos, *${firmaContacto}* — *AquaGestión*.`;
     }
 
     window.open(`https://wa.me/${telefono}?text=${encodeURIComponent(mensaje)}`, '_blank');
@@ -302,6 +307,7 @@ function renderizarUsuarios() {
         <tr class="border-b hover:bg-slate-50 text-sm">
             <td class="p-3 font-medium text-slate-800">${u.nombre}</td>
             <td class="p-3 text-slate-600">${u.email}</td>
+            <td class="p-3 text-sky-600">${u.telefono || '-'}</td>
             <td class="p-3">
                 <span class="text-xs font-semibold px-2 py-0.5 rounded-full ${u.rol === 'admin' ? 'bg-purple-100 text-purple-700' : 'bg-sky-100 text-sky-700'}">
                     ${u.rol === 'admin' ? 'Administrador' : 'Técnico'}
@@ -321,6 +327,7 @@ window.editarUsuario = (id) => {
     document.getElementById('usr-id').value = u.id;
     document.getElementById('usr-nombre').value = u.nombre;
     document.getElementById('usr-email').value = u.email;
+    document.getElementById('usr-tel').value = u.telefono || '';
     document.getElementById('usr-email').disabled = true;
     document.getElementById('usr-pass').required = false;
     document.getElementById('usr-pass').disabled = true;
@@ -549,14 +556,15 @@ document.getElementById('form-usuario').addEventListener('submit', async (e) => 
     e.preventDefault();
     const id = document.getElementById('usr-id').value;
     const nombre = document.getElementById('usr-nombre').value.trim();
+    const telefono = document.getElementById('usr-tel').value.trim();
     const rol = document.getElementById('usr-rol').value;
 
     if (id) {
-        await actualizarPerfilDB(id, { nombre, rol });
+        await actualizarPerfilDB(id, { nombre, telefono, rol });
     } else {
         const email = document.getElementById('usr-email').value.trim();
         const password = document.getElementById('usr-pass').value;
-        await crearUsuarioDB({ nombre, email, password, rol });
+        await crearUsuarioDB({ nombre, email, telefono, password, rol });
     }
     cancelarEdicionUsuario();
     await recargarDatos();
