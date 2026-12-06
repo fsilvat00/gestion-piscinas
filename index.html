@@ -76,7 +76,10 @@
                         <button id="nav-agenda" onclick="cambiarVista('agenda')" class="px-3 py-1.5 rounded-lg text-sm font-medium text-slate-600">Calendario</button>
                         <button id="nav-clientes" onclick="cambiarVista('clientes')" class="px-3 py-1.5 rounded-lg text-sm font-medium text-slate-600">Clientes</button>
                         <button id="nav-servicios" onclick="cambiarVista('servicios')" class="px-3 py-1.5 rounded-lg text-sm font-medium text-slate-600">Servicios</button>
-                        <button id="nav-quimicos" onclick="cambiarVista('quimicos')" class="px-3 py-1.5 rounded-lg text-sm font-medium text-slate-600">Químicos & Insumos</button>
+                        <button id="nav-quimicos" onclick="cambiarVista('quimicos')" class="px-3 py-1.5 rounded-lg text-sm font-medium text-slate-600 flex items-center gap-1.5">
+                            <span>Químicos & Insumos</span>
+                            <span id="badge-stock-bajo" class="hidden bg-rose-500 text-white text-[10px] font-bold px-1.5 py-0.2 rounded-full">0</span>
+                        </button>
                         <button id="nav-historial" onclick="cambiarVista('historial')" class="px-3 py-1.5 rounded-lg text-sm font-medium text-slate-600">Historial & Excel</button>
                         <button id="nav-usuarios" onclick="cambiarVista('usuarios')" class="hidden px-3 py-1.5 rounded-lg text-sm font-medium text-slate-600">Usuarios</button>
                     </nav>
@@ -336,25 +339,53 @@
             </section>
 
             <section id="vista-quimicos" class="hidden space-y-6">
+                <div id="resumen-inventario-quimicos" class="grid grid-cols-2 md:grid-cols-4 gap-3"></div>
+
                 <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
                     <div class="flex justify-between items-center mb-3">
-                        <h2 id="titulo-form-quimico" class="font-bold text-slate-800">Agregar Químico o Insumo</h2>
+                        <h2 id="titulo-form-quimico" class="font-bold text-slate-800">Agregar Químico o Insumo (Inventario y Margen)</h2>
                         <button type="button" id="btn-cancelar-quim" onclick="cancelarEdicionQuimico()" class="hidden text-xs text-slate-500 underline">Cancelar edición</button>
                     </div>
-                    <form id="form-quimico" onsubmit="event.preventDefault()" class="grid grid-cols-1 md:grid-cols-5 gap-3 items-center">
+                    <form id="form-quimico" onsubmit="event.preventDefault()" class="grid grid-cols-1 md:grid-cols-6 gap-3 items-end">
                         <input type="hidden" id="quim-id">
-                        <input type="text" id="quim-nombre" placeholder="Nombre (ej. Cloro Triple Acción)" required class="border rounded-lg px-3 py-2 text-sm md:col-span-2">
-                        <select id="quim-unidad" class="border rounded-lg px-3 py-2 text-sm">
-                            <option value="Tableta">Por Tableta</option>
-                            <option value="Kg">Por Kilogramo (Kg)</option>
-                            <option value="Litro">Por Litro (L)</option>
-                            <option value="Unidad">Por Unidad</option>
-                        </select>
-                        <input type="number" id="quim-valor" placeholder="Precio CLP" required class="border rounded-lg px-3 py-2 text-sm">
-                        <label class="flex items-center gap-2 text-sm text-slate-600">
-                            <input type="checkbox" id="quim-incluye-iva"> Incluye ret. 15,4%
-                        </label>
-                        <button type="submit" id="btn-submit-quim" class="bg-sky-600 hover:bg-sky-700 text-white font-medium rounded-lg px-4 py-2 text-sm md:col-span-5">Guardar Insumo</button>
+                        <div class="md:col-span-2">
+                            <label class="text-xs font-semibold text-slate-600">Producto / Insumo</label>
+                            <input type="text" id="quim-nombre" placeholder="Ej. Cloro Triple Acción" required class="w-full border rounded-lg px-3 py-2 text-sm mt-1">
+                        </div>
+                        <div>
+                            <label class="text-xs font-semibold text-slate-600">Unidad</label>
+                            <select id="quim-unidad" class="w-full border rounded-lg px-3 py-2 text-sm mt-1">
+                                <option value="Tableta">Tableta</option>
+                                <option value="Kg">Kilogramo (Kg)</option>
+                                <option value="Litro">Litro (L)</option>
+                                <option value="Unidad">Unidad</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="text-xs font-semibold text-slate-600">Costo Compra Neto ($)</label>
+                            <input type="number" id="quim-costo" min="0" value="0" oninput="actualizarPreviewMargenQuimico()" required class="w-full border rounded-lg px-3 py-2 text-sm mt-1">
+                        </div>
+                        <div>
+                            <label class="text-xs font-semibold text-slate-600">Precio Venta ($)</label>
+                            <input type="number" id="quim-valor" min="0" oninput="actualizarPreviewMargenQuimico()" placeholder="Precio venta CLP" required class="w-full border rounded-lg px-3 py-2 text-sm mt-1">
+                        </div>
+                        <div class="pb-2">
+                            <label class="flex items-center gap-2 text-xs text-slate-600">
+                                <input type="checkbox" id="quim-incluye-iva" onchange="actualizarPreviewMargenQuimico()"> Incluye ret. 15,4%
+                            </label>
+                        </div>
+                        <div class="md:col-span-2">
+                            <label class="text-xs font-semibold text-slate-600">Stock Inicial / Actual</label>
+                            <input type="number" id="quim-stock" min="0" step="0.5" value="0" required class="w-full border rounded-lg px-3 py-2 text-sm mt-1">
+                        </div>
+                        <div class="md:col-span-2">
+                            <label class="text-xs font-semibold text-slate-600">Alerta Stock Mínimo</label>
+                            <input type="number" id="quim-stock-min" min="0" step="0.5" value="2" required class="w-full border rounded-lg px-3 py-2 text-sm mt-1">
+                        </div>
+                        <div id="preview-margen-quimico" class="md:col-span-2 bg-slate-50 border rounded-lg px-3 py-2 text-xs text-slate-700">
+                            Margen unitario: <strong>$0 (0%)</strong>
+                        </div>
+                        <button type="submit" id="btn-submit-quim" class="bg-sky-600 hover:bg-sky-700 text-white font-medium rounded-lg px-4 py-2 text-sm md:col-span-6">Guardar Insumo</button>
                     </form>
                 </div>
                 <div class="bg-white rounded-xl border border-slate-200 overflow-x-auto">
@@ -362,10 +393,11 @@
                         <thead class="bg-slate-50 text-xs uppercase text-slate-500 border-b">
                             <tr>
                                 <th class="p-3">Químico / Insumo</th>
-                                <th class="p-3">Unidad</th>
-                                <th class="p-3 text-right">Líquido (Neto)</th>
-                                <th class="p-3 text-right">Ret. 2ª Cat. (15,4%)</th>
-                                <th class="p-3 text-right">Total Bruto</th>
+                                <th class="p-3 text-center">Stock Actual</th>
+                                <th class="p-3 text-right">Costo Neto</th>
+                                <th class="p-3 text-right">Venta Líq.</th>
+                                <th class="p-3 text-right">Margen Unit.</th>
+                                <th class="p-3 text-right">Venta Bruto</th>
                                 <th class="p-3 text-right">Acciones</th>
                             </tr>
                         </thead>
@@ -478,7 +510,7 @@
 
                 <div>
                     <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-                        <label class="text-xs font-semibold text-slate-600">Químicos e Insumos Aplicados</label>
+                        <label class="text-xs font-semibold text-slate-600">Químicos Aplicados (Descuenta stock automático)</label>
                         <label class="flex items-center gap-1.5 text-xs font-semibold text-emerald-700 cursor-pointer">
                             <input type="checkbox" id="vis-insumos-incluidos">
                             <span>Químicos incluidos en mantención ($0)</span>

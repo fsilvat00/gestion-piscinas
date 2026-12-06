@@ -3,7 +3,7 @@ import {
     obtenerDB,
     crearClienteDB, actualizarClienteDB, eliminarClienteDB,
     crearServicioDB, actualizarServicioDB, eliminarServicioDB,
-    crearQuimicoDB, actualizarQuimicoDB, eliminarQuimicoDB,
+    crearQuimicoDB, actualizarQuimicoDB, actualizarStockQuimicoDB, eliminarQuimicoDB,
     crearAgendaDB, completarVisitaDB, actualizarPagoVisitaDB, eliminarAgendaDB,
     crearUsuarioDB, actualizarPerfilDB, eliminarUsuarioDB,
     consultarClientePorRutDB, enviarMensajePortalClienteDB,
@@ -69,6 +69,14 @@ function obtenerProximaFechaParaDia(nombreDia) {
     const diff = (objetivo - actual + 7) % 7;
     fecha.setDate(fecha.getDate() + diff);
     return formatearFechaLocal(fecha);
+}
+
+function calcularMargenProducto(costoNeto, ventaNeto) {
+    const costo = Number(costoNeto) || 0;
+    const venta = Number(ventaNeto) || 0;
+    const ganancia = venta - costo;
+    const porcentaje = venta > 0 ? Math.round((ganancia / venta) * 100) : 0;
+    return { costo, venta, ganancia, porcentaje };
 }
 
 window.alCambiarClienteAgenda = () => {
@@ -1051,15 +1059,101 @@ window.eliminarServicio = async (id) => {
     await recargarDatos();
 };
 
+window.actualizarPreviewMargenQuimico = () => {
+    const costo = Number(document.getElementById('quim-costo').value) || 0;
+    const valorInput = Number(document.getElementById('quim-valor').value) || 0;
+    const incluyeIva = document.getElementById('quim-incluye-iva').checked;
+    const { neto } = calcularTributario(valorInput, incluyeIva);
+    const margen = calcularMargenProducto(costo, neto);
+    const el = document.getElementById('preview-margen-quimico');
+    const colorClase = margen.ganancia < 0 ? 'text-rose-600' : 'text-emerald-700';
+    el.innerHTML = `Margen unitario: <strong class="${colorClase}">${formatearCLP(margen.ganancia)} (${margen.porcentaje}%)</strong>`;
+};
+
+window.ajustarStockRapidoQuimico = async (id, delta) => {
+    const q = db.quimicos.find(item => item.id === id);
+    if (!q) return;
+    if (delta === null) {
+        const entrada = prompt(`Stock actual de ${q.nombre} (${q.unidad}): ${q.stockActual}\nIngresa el nuevo stock total:`, q.stockActual);
+        if (entrada === null) return;
+        const nuevo = Number(entrada);
+        if (isNaN(nuevo) || nuevo < 0) return;
+        await actualizarStockQuimicoDB(id, nuevo);
+    } else {
+        await actualizarStockQuimicoDB(id, Number(q.stockActual) + delta);
+    }
+    await recargarDatos();
+};
+
 function renderizarQuimicos() {
+    let valorCostoInventario = 0;
+    let valorVentaInventario = 0;
+    let productosStockBajo = 0;
+
+    db.quimicos.forEach(q => {
+        const stock = Number(q.stockActual) || 0;
+        valorCostoInventario += stock * (Number(q.costoNeto) || 0);
+        valorVentaInventario += stock * (Number(q.valorNeto) || 0);
+        if (stock <= (Number(q.stockMinimo) || 0)) productosStockBajo++;
+    });
+
+    const badgeStock = document.getElementById('badge-stock-bajo');
+    if (productosStockBajo > 0) {
+        badgeStock.textContent = productosStockBajo;
+        badgeStock.classList.remove('hidden');
+    } else {
+        badgeStock.classList.add('hidden');
+    }
+
+    const utilidadPotencial = valorVentaInventario - valorCostoInventario;
+    document.getElementById('resumen-inventario-quimicos').innerHTML = `
+        <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm">
+            <div class="text-xs text-slate-500">Productos en Catálogo</div>
+            <div class="font-bold text-lg text-slate-900 mt-0.5">${db.quimicos.length}</div>
+        </div>
+        <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm">
+            <div class="text-xs text-slate-500">Costo Inventario Actual</div>
+            <div class="font-bold text-lg text-slate-800 mt-0.5">${formatearCLP(valorCostoInventario)}</div>
+        </div>
+        <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm">
+            <div class="text-xs text-slate-500">Margen Potencial Stock</div>
+            <div class="font-bold text-lg text-emerald-700 mt-0.5">${formatearCLP(utilidadPotencial)}</div>
+        </div>
+        <div class="p-3.5 rounded-xl border shadow-sm ${productosStockBajo > 0 ? 'bg-rose-50 border-rose-200' : 'bg-white border-slate-200'}">
+            <div class="text-xs ${productosStockBajo > 0 ? 'text-rose-800 font-semibold' : 'text-slate-500'}">Alertas Stock Bajo</div>
+            <div class="font-bold text-lg ${productosStockBajo > 0 ? 'text-rose-700' : 'text-slate-900'} mt-0.5">${productosStockBajo}</div>
+        </div>
+    `;
+
     document.getElementById('tabla-quimicos').innerHTML = db.quimicos.map(q => {
         const trib = calcularTributario(q.valorNeto, false);
+        const margen = calcularMargenProducto(q.costoNeto, trib.neto);
+        const esBajo = Number(q.stockActual) <= Number(q.stockMinimo);
+
         return `
-            <tr class="border-b hover:bg-slate-50">
-                <td class="p-3 font-medium text-slate-800">${q.nombre}</td>
-                <td class="p-3 text-sm text-slate-600">${q.unidad}</td>
-                <td class="p-3 text-right text-slate-600">${formatearCLP(trib.neto)}</td>
-                <td class="p-3 text-right text-amber-600">${formatearCLP(trib.iva)}</td>
+            <tr class="border-b hover:bg-slate-50 ${esBajo ? 'bg-rose-50/40' : ''}">
+                <td class="p-3">
+                    <div class="font-medium text-slate-800">${q.nombre}</div>
+                    <div class="text-xs text-slate-400">Unidad: ${q.unidad} • Mínimo: ${q.stockMinimo}</div>
+                </td>
+                <td class="p-3 text-center">
+                    <div class="inline-flex items-center gap-1.5">
+                        <button type="button" onclick="ajustarStockRapidoQuimico('${q.id}', -1)" class="w-6 h-6 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs">-</button>
+                        <button type="button" onclick="ajustarStockRapidoQuimico('${q.id}', null)" title="Clic para editar stock"
+                            class="px-2.5 py-0.5 rounded-full text-xs font-bold cursor-pointer ${esBajo ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-800'}">
+                            ${q.stockActual} ${q.unidad}${Number(q.stockActual) === 1 ? '' : 's'}
+                        </button>
+                        <button type="button" onclick="ajustarStockRapidoQuimico('${q.id}', 1)" class="w-6 h-6 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs">+</button>
+                    </div>
+                    ${esBajo ? '<div class="text-[10px] font-bold text-rose-600 mt-0.5">Reponer stock</div>' : ''}
+                </td>
+                <td class="p-3 text-right text-sm text-slate-600">${formatearCLP(q.costoNeto)}</td>
+                <td class="p-3 text-right text-sm text-slate-700">${formatearCLP(trib.neto)}</td>
+                <td class="p-3 text-right text-xs">
+                    <span class="font-bold ${margen.ganancia < 0 ? 'text-rose-600' : 'text-emerald-700'}">
+                        ${formatearCLP(margen.ganancia)} (${margen.porcentaje}%)
+                    </span>
+                </td>
                 <td class="p-3 text-right font-bold text-slate-900">${formatearCLP(trib.total)}</td>
                 <td class="p-3 text-right space-x-2">
                     <button onclick="editarQuimico('${q.id}')" class="text-xs text-sky-600 hover:underline font-medium">Editar</button>
@@ -1076,8 +1170,12 @@ window.editarQuimico = (id) => {
     document.getElementById('quim-id').value = q.id;
     document.getElementById('quim-nombre').value = q.nombre;
     document.getElementById('quim-unidad').value = q.unidad;
+    document.getElementById('quim-costo').value = q.costoNeto || 0;
     document.getElementById('quim-valor').value = q.valorNeto;
+    document.getElementById('quim-stock').value = q.stockActual || 0;
+    document.getElementById('quim-stock-min').value = q.stockMinimo || 0;
     document.getElementById('quim-incluye-iva').checked = false;
+    actualizarPreviewMargenQuimico();
 
     document.getElementById('titulo-form-quimico').textContent = 'Editando Químico / Insumo';
     document.getElementById('btn-submit-quim').textContent = 'Actualizar Insumo';
@@ -1087,7 +1185,11 @@ window.editarQuimico = (id) => {
 window.cancelarEdicionQuimico = () => {
     document.getElementById('form-quimico').reset();
     document.getElementById('quim-id').value = '';
-    document.getElementById('titulo-form-quimico').textContent = 'Agregar Químico o Insumo';
+    document.getElementById('quim-costo').value = 0;
+    document.getElementById('quim-stock').value = 0;
+    document.getElementById('quim-stock-min').value = 2;
+    actualizarPreviewMargenQuimico();
+    document.getElementById('titulo-form-quimico').textContent = 'Agregar Químico o Insumo (Inventario y Margen)';
     document.getElementById('btn-submit-quim').textContent = 'Guardar Insumo';
     document.getElementById('btn-cancelar-quim').classList.add('hidden');
 };
@@ -1377,11 +1479,15 @@ window.abrirModalVisita = (id) => {
     document.getElementById('modal-lista-insumos').innerHTML = db.quimicos.map(q => {
         const trib = calcularTributario(q.valorNeto, false);
         const cantActual = mapaCantidades[q.id] || 0;
+        const esBajo = Number(q.stockActual) <= Number(q.stockMinimo);
         return `
             <div class="flex items-center justify-between gap-2 text-sm border-b pb-2">
                 <div>
                     <div class="font-medium text-slate-800">${q.nombre}</div>
-                    <div class="text-xs text-slate-500">${formatearCLP(trib.neto)} líq. / ${q.unidad}</div>
+                    <div class="text-xs text-slate-500">
+                        ${formatearCLP(trib.neto)} líq. / ${q.unidad} •
+                        <span class="${esBajo ? 'text-rose-600 font-semibold' : 'text-emerald-700'}">Stock: ${q.stockActual}</span>
+                    </div>
                 </div>
                 <input type="number" min="0" step="0.5" value="${cantActual}" data-quimico-id="${q.id}" class="input-insumo-cant border rounded-lg w-20 px-2 py-1 text-right">
             </div>
@@ -1400,11 +1506,34 @@ document.getElementById('form-completar-visita').addEventListener('submit', asyn
     e.preventDefault();
     if (!visitaActivaId) return;
 
+    const visitaAnterior = db.agenda.find(a => a.id === visitaActivaId);
+    const prevMapa = {};
+    if (visitaAnterior && visitaAnterior.estado === 'Completado') {
+        (visitaAnterior.insumosUsados || []).forEach(u => {
+            prevMapa[u.quimicoId] = (prevMapa[u.quimicoId] || 0) + Number(u.cantidad);
+        });
+    }
+
     const insumosUsados = [];
+    const nuevoMapa = {};
     document.querySelectorAll('.input-insumo-cant').forEach(input => {
         const cantidad = Number(input.value);
-        if (cantidad > 0) insumosUsados.push({ quimicoId: input.dataset.quimicoId, cantidad });
+        if (cantidad > 0) {
+            insumosUsados.push({ quimicoId: input.dataset.quimicoId, cantidad });
+            nuevoMapa[input.dataset.quimicoId] = (nuevoMapa[input.dataset.quimicoId] || 0) + cantidad;
+        }
     });
+
+    const idsQuimicosAfectados = new Set([...Object.keys(prevMapa), ...Object.keys(nuevoMapa)]);
+    for (const qId of idsQuimicosAfectados) {
+        const q = db.quimicos.find(item => item.id === qId);
+        if (!q) continue;
+        const deltaConsumido = (nuevoMapa[qId] || 0) - (prevMapa[qId] || 0);
+        if (deltaConsumido !== 0) {
+            const nuevoStock = Math.max(0, Number(q.stockActual) - deltaConsumido);
+            await actualizarStockQuimicoDB(qId, nuevoStock);
+        }
+    }
 
     const estadoPago = document.getElementById('vis-estado-pago').value;
     const metodoPago = estadoPago === 'Pagado' ? document.getElementById('vis-metodo-pago').value : '';
@@ -1477,7 +1606,10 @@ document.getElementById('form-quimico').addEventListener('submit', async (e) => 
     const datos = {
         nombre: document.getElementById('quim-nombre').value,
         unidad: document.getElementById('quim-unidad').value,
-        valorNeto: neto
+        costoNeto: Number(document.getElementById('quim-costo').value) || 0,
+        valorNeto: neto,
+        stockActual: Number(document.getElementById('quim-stock').value) || 0,
+        stockMinimo: Number(document.getElementById('quim-stock-min').value) || 0
     };
     if (id) await actualizarQuimicoDB(id, datos);
     else await crearQuimicoDB(datos);
@@ -1563,12 +1695,18 @@ window.exportarExcel = () => {
 
     const datosQuimicos = db.quimicos.map(q => {
         const trib = calcularTributario(q.valorNeto, false);
+        const margen = calcularMargenProducto(q.costoNeto, trib.neto);
         return {
             Insumo: q.nombre,
             Unidad: q.unidad,
-            Liquido_CLP: trib.neto,
+            Stock_Actual: q.stockActual,
+            Stock_Minimo: q.stockMinimo,
+            Costo_Neto_CLP: margen.costo,
+            Venta_Liquido_CLP: trib.neto,
+            Margen_Unitario_CLP: margen.ganancia,
+            Margen_Porcentaje: `${margen.porcentaje}%`,
             Retencion_15_4_CLP: trib.iva,
-            Total_Bruto_CLP: trib.total
+            Venta_Bruto_CLP: trib.total
         };
     });
 

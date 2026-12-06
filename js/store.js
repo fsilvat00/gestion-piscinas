@@ -39,7 +39,10 @@ export async function obtenerDB() {
             id: q.id,
             nombre: q.nombre,
             unidad: q.unidad,
-            valorNeto: Number(q.valor_neto) || 0
+            costoNeto: Number(q.costo_neto) || 0,
+            valorNeto: Number(q.valor_neto) || 0,
+            stockActual: Number(q.stock_actual) || 0,
+            stockMinimo: Number(q.stock_minimo) || 0
         })),
         agenda: (resAgenda.data || []).map(a => ({
             id: a.id,
@@ -130,13 +133,34 @@ export async function eliminarServicioDB(id) {
 }
 
 export async function crearQuimicoDB(q) {
-    const { error } = await supabase.from('quimicos').insert([{ nombre: q.nombre, unidad: q.unidad, valor_neto: q.valorNeto }]);
+    const { error } = await supabase.from('quimicos').insert([{
+        nombre: q.nombre,
+        unidad: q.unidad,
+        costo_neto: Number(q.costoNeto) || 0,
+        valor_neto: Number(q.valorNeto) || 0,
+        stock_actual: Number(q.stockActual) || 0,
+        stock_minimo: Number(q.stockMinimo) || 0
+    }]);
     verificarError(error, 'Guardar Químico');
 }
 
 export async function actualizarQuimicoDB(id, q) {
-    const { error } = await supabase.from('quimicos').update({ nombre: q.nombre, unidad: q.unidad, valor_neto: q.valorNeto }).eq('id', id);
+    const { error } = await supabase.from('quimicos').update({
+        nombre: q.nombre,
+        unidad: q.unidad,
+        costo_neto: Number(q.costoNeto) || 0,
+        valor_neto: Number(q.valorNeto) || 0,
+        stock_actual: Number(q.stockActual) || 0,
+        stock_minimo: Number(q.stockMinimo) || 0
+    }).eq('id', id);
     verificarError(error, 'Actualizar Químico');
+}
+
+export async function actualizarStockQuimicoDB(id, nuevoStock) {
+    const { error } = await supabase.from('quimicos').update({
+        stock_actual: Math.max(0, Number(nuevoStock) || 0)
+    }).eq('id', id);
+    verificarError(error, 'Actualizar Stock');
 }
 
 export async function eliminarQuimicoDB(id) {
