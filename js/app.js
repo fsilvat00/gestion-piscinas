@@ -4,18 +4,21 @@ import {
     crearClienteDB, actualizarClienteDB, eliminarClienteDB,
     crearServicioDB, actualizarServicioDB, eliminarServicioDB,
     crearQuimicoDB, actualizarQuimicoDB, eliminarQuimicoDB,
-    crearAgendaDB, completarVisitaDB, eliminarAgendaDB,
+    crearAgendaDB, completarVisitaDB, actualizarPagoVisitaDB, eliminarAgendaDB,
     crearUsuarioDB, actualizarPerfilDB, eliminarUsuarioDB,
-    consultarClientePorRutDB
+    consultarClientePorRutDB, enviarMensajePortalClienteDB,
+    marcarMensajeAtendidoDB, eliminarMensajeClienteDB
 } from './store.js';
 import { calcularTributario, formatearCLP } from './iva.js';
 
-let db = { clientes: [], servicios: [], quimicos: [], agenda: [], perfiles: [] };
+let db = { clientes: [], servicios: [], quimicos: [], agenda: [], perfiles: [], mensajesClientes: [] };
 let visitaActivaId = null;
+let volumenPiscinaActiva = 0;
 let usuarioActualId = null;
 let usuarioActualEmail = null;
 let perfilActivo = null;
 let esAdmin = false;
+let rutPortalActivo = '';
 
 function obtenerFechaHoyLocal() {
     const hoy = new Date();
@@ -98,6 +101,7 @@ window.alternarModoAcceso = (modo) => {
 };
 
 window.salirPortalCliente = () => {
+    rutPortalActivo = '';
     document.getElementById('vista-portal-cliente').classList.add('hidden');
     document.getElementById('app-admin-contenedor').classList.remove('hidden');
     document.getElementById('pantalla-login').classList.remove('hidden');
@@ -114,6 +118,112 @@ window.solicitarContactoClienteWA = (nombreCliente, rutCliente, telAdmin) => {
     window.open(`https://wa.me/${telefono}?text=${encodeURIComponent(texto)}`, '_blank');
 };
 
+async function cargarVistaPortalCliente(rut) {
+    const res = await consultarClientePorRutDB(rut);
+    if (!res || !res.ok) return res;
+
+    rutPortalActivo = rut;
+    const c = res.cliente;
+    const visitas = res.visitas || [];
+    const mensajes = res.mensajes || [];
+    const admin = res.contactoAdmin || {};
+    const nombreSeguro = (c.nombre || '').replace(/'/g, "\\'");
+
+    document.getElementById('contenido-portal-cliente').innerHTML = `
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-col sm:flex-row justify-between gap-4 items-start sm:items-center">
+            <div>
+                <h2 class="font-bold text-lg text-slate-900">${c.nombre}</h2>
+                <p class="text-xs text-slate-500">RUT: ${c.rut} • ${c.direccion}</p>
+                <p class="text-xs text-sky-700 font-medium mt-1">Piscina: ${c.volumenM3} m³ • ${c.revestimiento} • Filtro ${c.filtro}</p>
+            </div>
+            <button type="button" onclick="solicitarContactoClienteWA('${nombreSeguro}', '${c.rut}', '${admin.telefono || ''}')"
+                class="bg-green-600 hover:bg-green-700 text-white text-sm font-medium px-4 py-2.5 rounded-lg shrink-0">
+                Contactar por WhatsApp
+            </button>
+        </div>
+
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-3">
+            <h3 class="font-bold text-slate-800 text-sm">Enviar Solicitud o Mensaje Interno</h3>
+            <p class="text-xs text-slate-500">Escribe una solicitud (ej. visita de emergencia, agua turbia, consulta de pago) y quedará registrada para el administrador.</p>
+            <form id="form-mensaje-interno-cliente" onsubmit="enviarMensajeInternoDesdePortal(event)" class="flex flex-col sm:flex-row gap-2">
+                <input type="text" id="input-mensaje-portal" placeholder="Escribe tu mensaje aquí..." required class="flex-1 border rounded-lg px-3 py-2 text-sm">
+                <button type="submit" id="btn-enviar-msg-portal" class="bg-sky-600 hover:bg-sky-700 text-white text-sm font-medium px-4 py-2 rounded-lg shrink-0">
+                    Enviar Mensaje
+                </button>
+            </form>
+            ${mensajes.length ? `
+                <div class="pt-2 space-y-2 border-t">
+                    <div class="text-xs font-semibold text-slate-600">Historial de mensajes enviados:</div>
+                    ${mensajes.map(m => `
+                        <div class="flex items-center justify-between text-xs bg-slate-50 p-2.5 rounded-lg border">
+                            <div>
+                                <span class="text-slate-800 font-medium">${m.mensaje}</span>
+                                <span class="text-slate-400 ml-2">${m.fecha || ''}</span>
+                            </div>
+                            <span class="px-2 py-0.5 rounded-full font-semibold ${m.estado === 'Atendido' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}">
+                                ${m.estado}
+                            </span>
+                        </div>
+                    `).join('')}
+                </div>
+            ` : ''}
+        </div>
+
+        <div class="space-y-3">
+            <h3 class="font-bold text-slate-800 text-sm">Visitas Programadas, Pagos e Historial Técnico</h3>
+            ${!visitas.length ? '<p class="bg-white p-4 rounded-xl border text-xs text-slate-500">Aún no hay visitas registradas.</p>' : visitas.map(v => `
+                <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-1.5">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex items-center gap-2">
+                            <span class="text-xs font-bold px-2 py-0.5 rounded-full ${v.estado === 'Completado' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}">${v.estado}</span>
+                            ${v.estado === 'Completado' ? `
+                                <span class="text-xs font-bold px-2 py-0.5 rounded-full ${v.estadoPago === 'Pagado' ? 'bg-sky-100 text-sky-700' : 'bg-rose-100 text-rose-700'}">
+                                    ${v.estadoPago === 'Pagado' ? `Pagado${v.metodoPago ? ` (${v.metodoPago})` : ''}` : 'Pago Pendiente'}
+                                </span>
+                            ` : ''}
+                        </div>
+                        <span class="text-xs font-semibold text-slate-600">${v.fecha} • ${v.hora} hrs</span>
+                    </div>
+                    <div class="font-semibold text-sm text-slate-900">${v.servicio}</div>
+                    ${v.estado === 'Completado' ? `
+                        <div class="text-xs text-slate-600">Cloro Libre: <strong>${v.cloro}</strong> | pH: <strong>${v.ph}</strong></div>
+                        <div class="text-xs italic text-slate-500">${v.notas || ''}</div>
+                    ` : '<div class="text-xs text-slate-500">Visita agendada próxima</div>'}
+                </div>
+            `).join('')}
+        </div>
+    `;
+
+    return res;
+}
+
+window.enviarMensajeInternoDesdePortal = async (e) => {
+    e.preventDefault();
+    if (!rutPortalActivo) return;
+    const input = document.getElementById('input-mensaje-portal');
+    const btn = document.getElementById('btn-enviar-msg-portal');
+    const texto = input.value.trim();
+    if (!texto) return;
+
+    btn.disabled = true;
+    btn.textContent = 'Enviando...';
+    try {
+        const res = await enviarMensajePortalClienteDB(rutPortalActivo, texto);
+        if (res && res.ok) {
+            await cargarVistaPortalCliente(rutPortalActivo);
+        } else {
+            alert((res && res.mensaje) || 'No se pudo enviar el mensaje.');
+        }
+    } catch (err) {
+        alert('Error al enviar mensaje: ' + err.message);
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.textContent = 'Enviar Mensaje';
+        }
+    }
+};
+
 document.getElementById('form-portal-cliente').addEventListener('submit', async (e) => {
     e.preventDefault();
     const btn = document.getElementById('btn-consultar-rut');
@@ -125,49 +235,12 @@ document.getElementById('form-portal-cliente').addEventListener('submit', async 
     errEl.classList.add('hidden');
 
     try {
-        const res = await consultarClientePorRutDB(rut);
+        const res = await cargarVistaPortalCliente(rut);
         if (!res || !res.ok) {
             errEl.textContent = (res && res.mensaje) || 'No se encontraron datos para ese RUT.';
             errEl.classList.remove('hidden');
             return;
         }
-
-        const c = res.cliente;
-        const visitas = res.visitas || [];
-        const admin = res.contactoAdmin || {};
-        const nombreSeguro = (c.nombre || '').replace(/'/g, "\\'");
-
-        document.getElementById('contenido-portal-cliente').innerHTML = `
-            <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-col sm:flex-row justify-between gap-4 items-start sm:items-center">
-                <div>
-                    <h2 class="font-bold text-lg text-slate-900">${c.nombre}</h2>
-                    <p class="text-xs text-slate-500">RUT: ${c.rut} • ${c.direccion}</p>
-                    <p class="text-xs text-sky-700 font-medium mt-1">Piscina: ${c.volumenM3} m³ • ${c.revestimiento} • Filtro ${c.filtro}</p>
-                </div>
-                <button type="button" onclick="solicitarContactoClienteWA('${nombreSeguro}', '${c.rut}', '${admin.telefono || ''}')"
-                    class="bg-green-600 hover:bg-green-700 text-white text-sm font-medium px-4 py-2.5 rounded-lg shrink-0">
-                    Solicitar Contacto por WhatsApp
-                </button>
-            </div>
-
-            <div class="space-y-3">
-                <h3 class="font-bold text-slate-800 text-sm">Visitas Programadas e Historial Técnico</h3>
-                ${!visitas.length ? '<p class="bg-white p-4 rounded-xl border text-xs text-slate-500">Aún no hay visitas registradas.</p>' : visitas.map(v => `
-                    <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-1">
-                        <div class="flex items-center justify-between">
-                            <span class="text-xs font-bold px-2 py-0.5 rounded-full ${v.estado === 'Completado' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}">${v.estado}</span>
-                            <span class="text-xs font-semibold text-slate-600">${v.fecha} • ${v.hora} hrs</span>
-                        </div>
-                        <div class="font-semibold text-sm text-slate-900">${v.servicio}</div>
-                        ${v.estado === 'Completado' ? `
-                            <div class="text-xs text-slate-600">Cloro Libre: <strong>${v.cloro}</strong> | pH: <strong>${v.ph}</strong></div>
-                            <div class="text-xs italic text-slate-500">${v.notas || ''}</div>
-                        ` : '<div class="text-xs text-slate-500">Visita agendada próxima</div>'}
-                    </div>
-                `).join('')}
-            </div>
-        `;
-
         document.getElementById('pantalla-login').classList.add('hidden');
         document.getElementById('app-admin-contenedor').classList.add('hidden');
         document.getElementById('vista-portal-cliente').classList.remove('hidden');
@@ -234,6 +307,9 @@ window.enviarWhatsAppVisita = (id) => {
 
     if (item.estado === 'Completado') {
         const insumosTxt = formatearInsumosTexto(item.insumosUsados);
+        const estadoPagoTxt = item.estadoPago === 'Pagado'
+            ? `Pagado${item.metodoPago ? ` (${item.metodoPago})` : ''}`
+            : 'Pendiente de pago';
         mensaje = `Hola *${cli.nombre}*, te enviamos el reporte técnico de tu visita de hoy (${item.fecha}):\n\n` +
                   `• *Servicio:* ${srv.nombre}\n` +
                   `• *Cloro Libre:* ${item.cloro}\n` +
@@ -242,7 +318,7 @@ window.enviarWhatsAppVisita = (id) => {
                   `• *Observaciones:* ${item.notas}\n\n` +
                   `*Resumen (${cli.tipoDocumento}):*\n` +
                   `Neto: ${formatearCLP(costos.neto)} | IVA: ${formatearCLP(costos.iva)}\n` +
-                  `*Total: ${formatearCLP(costos.total)}*\n\n` +
+                  `*Total: ${formatearCLP(costos.total)}* — *${estadoPagoTxt}*\n\n` +
                   `Saludos, *${firmaContacto}* — *AquaGestión*.`;
     } else {
         mensaje = `Hola *${cli.nombre}*, te recordamos tu visita de mantención de piscina programada:\n\n` +
@@ -269,19 +345,39 @@ function calcularTotalVisita(item) {
     };
 }
 
+window.cambiarEstadoPagoRapido = async (id, estadoActual) => {
+    if (estadoActual === 'Pagado') {
+        if (!confirm('¿Marcar esta visita nuevamente como Pendiente de pago?')) return;
+        await actualizarPagoVisitaDB(id, 'Pendiente', '');
+    } else {
+        const metodo = prompt('Ingresa el medio de pago (Transferencia, Efectivo o Tarjeta):', 'Transferencia');
+        if (metodo === null) return;
+        await actualizarPagoVisitaDB(id, 'Pagado', metodo.trim() || 'Transferencia');
+    }
+    await recargarDatos();
+};
+
 function crearTarjetaVisitaHTML(item, mostrarDireccion = false) {
     const cli = db.clientes.find(c => c.id === item.clienteId) || { nombre: 'Desconocido', tipoDocumento: '-', direccion: '' };
     const srv = db.servicios.find(s => s.id === item.servicioId) || { nombre: 'Servicio', valorNeto: 0 };
     const costos = calcularTotalVisita(item);
     const esCompletado = item.estado === 'Completado';
+    const esPagado = item.estadoPago === 'Pagado';
 
     return `
         <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col md:flex-row justify-between gap-4">
             <div>
-                <div class="flex items-center gap-2">
+                <div class="flex flex-wrap items-center gap-2">
                     <span class="text-xs font-bold px-2.5 py-0.5 rounded-full ${esCompletado ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}">
                         ${item.estado}
                     </span>
+                    ${esCompletado ? `
+                        <button type="button" onclick="cambiarEstadoPagoRapido('${item.id}', '${item.estadoPago}')"
+                            title="Haz clic para cambiar el estado de pago"
+                            class="text-xs font-bold px-2.5 py-0.5 rounded-full cursor-pointer ${esPagado ? 'bg-sky-100 text-sky-700 hover:bg-sky-200' : 'bg-rose-100 text-rose-700 hover:bg-rose-200'}">
+                            ${esPagado ? `Pagado${item.metodoPago ? ` (${item.metodoPago})` : ''}` : 'Pago Pendiente'}
+                        </button>
+                    ` : ''}
                     <span class="text-sm font-semibold text-slate-700">${item.fecha} • ${item.hora} hrs</span>
                 </div>
                 <h4 class="font-bold text-slate-900 mt-1">${cli.nombre}</h4>
@@ -317,7 +413,69 @@ function crearTarjetaVisitaHTML(item, mostrarDireccion = false) {
     `;
 }
 
+window.atenderMensajeCliente = async (id) => {
+    await marcarMensajeAtendidoDB(id);
+    await recargarDatos();
+};
+
+window.borrarMensajeCliente = async (id) => {
+    if (!confirm('¿Eliminar este mensaje de cliente?')) return;
+    await eliminarMensajeClienteDB(id);
+    await recargarDatos();
+};
+
+function renderizarMensajesPortalEnHome() {
+    const pendientes = db.mensajesClientes.filter(m => m.estado !== 'Atendido');
+    const badgeNav = document.getElementById('badge-mensajes-hoy');
+    const bloque = document.getElementById('bloque-mensajes-portal');
+
+    if (pendientes.length > 0) {
+        badgeNav.textContent = pendientes.length;
+        badgeNav.classList.remove('hidden');
+    } else {
+        badgeNav.classList.add('hidden');
+    }
+
+    if (!db.mensajesClientes.length) {
+        bloque.classList.add('hidden');
+        return;
+    }
+
+    bloque.classList.remove('hidden');
+    document.getElementById('contador-mensajes-pendientes').textContent = `${pendientes.length} pendientes`;
+    document.getElementById('lista-mensajes-portal').innerHTML = db.mensajesClientes.slice(0, 8).map(m => {
+        const cli = db.clientes.find(c => c.id === m.clienteId) || { nombre: 'Cliente', rut: '-', telefono: '' };
+        const esAtendido = m.estado === 'Atendido';
+        return `
+            <div class="bg-white p-3 rounded-lg border border-amber-200 flex flex-col sm:flex-row justify-between gap-2 items-start sm:items-center text-xs">
+                <div>
+                    <div class="flex items-center gap-2">
+                        <span class="font-bold text-slate-900">${cli.nombre}</span>
+                        <span class="text-slate-500">(${cli.rut})</span>
+                        <span class="px-2 py-0.5 rounded-full font-semibold ${esAtendido ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}">
+                            ${m.estado}
+                        </span>
+                    </div>
+                    <p class="text-slate-700 mt-1">${m.mensaje}</p>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                    ${!esAtendido ? `
+                        <button onclick="atenderMensajeCliente('${m.id}')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 rounded font-medium">
+                            Marcar Atendido
+                        </button>
+                    ` : ''}
+                    <button onclick="borrarMensajeCliente('${m.id}')" class="text-red-600 hover:underline px-1.5 py-1">
+                        Eliminar
+                    </button>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
 function renderizarHome() {
+    renderizarMensajesPortalEnHome();
+
     const fechaHoy = obtenerFechaHoyLocal();
     const citasHoy = db.agenda
         .filter(item => item.fecha === fechaHoy)
@@ -564,15 +722,19 @@ function renderizarAgendaYHistorial() {
     listaAgenda.innerHTML = db.agenda.map(item => crearTarjetaVisitaHTML(item, false)).join('');
 
     const completados = db.agenda.filter(i => i.estado === 'Completado');
-    let sumaNeto = 0, sumaIva = 0, sumaTotal = 0;
+    let sumaNeto = 0, sumaIva = 0, sumaTotal = 0, sumaPagado = 0, sumaPendiente = 0;
 
     tablaHistorial.innerHTML = completados.map(item => {
         const cli = db.clientes.find(c => c.id === item.clienteId) || { nombre: '-', tipoDocumento: '-' };
         const srv = db.servicios.find(s => s.id === item.servicioId) || { nombre: '-', valorNeto: 0 };
         const costos = calcularTotalVisita(item);
+        const esPagado = item.estadoPago === 'Pagado';
+
         sumaNeto += costos.neto;
         sumaIva += costos.iva;
         sumaTotal += costos.total;
+        if (esPagado) sumaPagado += costos.total;
+        else sumaPendiente += costos.total;
 
         return `
             <tr class="border-b hover:bg-slate-50 text-sm">
@@ -583,6 +745,12 @@ function renderizarAgendaYHistorial() {
                     <div class="text-xs text-sky-700">${formatearInsumosTexto(item.insumosUsados)}</div>
                     <div class="text-xs text-slate-500">Cloro: ${item.cloro} | pH: ${item.ph} — ${item.notas}</div>
                 </td>
+                <td class="p-3">
+                    <button type="button" onclick="cambiarEstadoPagoRapido('${item.id}', '${item.estadoPago}')"
+                        class="text-xs font-bold px-2.5 py-1 rounded-full cursor-pointer ${esPagado ? 'bg-sky-100 text-sky-700 hover:bg-sky-200' : 'bg-rose-100 text-rose-700 hover:bg-rose-200'}">
+                        ${esPagado ? `Pagado${item.metodoPago ? ` (${item.metodoPago})` : ''}` : 'Pendiente'}
+                    </button>
+                </td>
                 <td class="p-3 text-right">${formatearCLP(costos.neto)}</td>
                 <td class="p-3 text-right text-amber-600">${formatearCLP(costos.iva)}</td>
                 <td class="p-3 text-right font-bold">${formatearCLP(costos.total)}</td>
@@ -591,10 +759,12 @@ function renderizarAgendaYHistorial() {
     }).join('');
 
     document.getElementById('resumen-tributario').innerHTML = `
-        <div class="flex flex-wrap gap-6 items-center">
-            <span>Neto Acumulado: <strong>${formatearCLP(sumaNeto)}</strong></span>
-            <span>IVA Débito (19%): <strong class="text-amber-600">${formatearCLP(sumaIva)}</strong></span>
-            <span>Total Facturado: <strong class="text-emerald-700">${formatearCLP(sumaTotal)}</strong></span>
+        <div class="flex flex-wrap gap-5 items-center">
+            <span>Neto: <strong>${formatearCLP(sumaNeto)}</strong></span>
+            <span>IVA (19%): <strong class="text-amber-600">${formatearCLP(sumaIva)}</strong></span>
+            <span>Total: <strong>${formatearCLP(sumaTotal)}</strong></span>
+            <span>Pagado: <strong class="text-sky-700">${formatearCLP(sumaPagado)}</strong></span>
+            <span>Por Cobrar: <strong class="text-rose-600">${formatearCLP(sumaPendiente)}</strong></span>
         </div>
         <button onclick="exportarExcel()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg font-medium text-sm">
             Exportar a Excel (.xlsx)
@@ -608,8 +778,76 @@ window.eliminarVisita = async (id) => {
     await recargarDatos();
 };
 
+window.actualizarCalculadoraDosis = () => {
+    const vol = Number(volumenPiscinaActiva) || 0;
+    const cloroActual = parseFloat((document.getElementById('vis-cloro').value || '').replace(',', '.'));
+    const phActual = parseFloat((document.getElementById('vis-ph').value || '').replace(',', '.'));
+    const contenedor = document.getElementById('resultado-calculadora-dosis');
+
+    if (!vol) {
+        contenedor.innerHTML = '<div>El cliente no tiene volumen (m³) registrado en su ficha.</div>';
+        return;
+    }
+
+    const sugerencias = [];
+
+    // 1. Cloro granulado (Dicloro 60%): ~1.8 g por m³ sube 1.0 ppm (objetivo: 1.8 ppm)
+    if (!isNaN(cloroActual) && cloroActual < 1.5) {
+        const deficitCloro = Math.max(0, 1.8 - cloroActual);
+        const gramosCloro = Math.round(deficitCloro * 1.8 * vol);
+        sugerencias.push(`• <strong>Cloro Granulado:</strong> Aplicar aprox. <strong>${gramosCloro} g</strong> para subir de ${cloroActual} a 1.8 ppm.`);
+    } else if (!isNaN(cloroActual) && cloroActual > 3.0) {
+        sugerencias.push(`• <strong>Cloro Alto (${cloroActual} ppm):</strong> No agregar cloro; mantener filtración y esperar disipación.`);
+    } else {
+        sugerencias.push(`• <strong>Cloro Libre OK:</strong> Mantener dosificación semanal estándar.`);
+    }
+
+    // 2. Tabletas Triple Acción 200g: 1 tableta cada 20-25 m³ semanal
+    const tabletas = Math.max(1, Math.round((vol / 22) * 2) / 2);
+    sugerencias.push(`• <strong>Tabletas Triple Acción (200g):</strong> <strong>${tabletas}</strong> tableta(s) en skimmer/boyas para ${vol} m³.`);
+
+    // 3. Regulador de pH (objetivo: 7.4)
+    if (!isNaN(phActual)) {
+        if (phActual > 7.6) {
+            const pasos = (phActual - 7.4) / 0.2;
+            const gramosPhMenos = Math.round(pasos * 10 * vol);
+            sugerencias.push(`• <strong>Reductor de pH (pH-):</strong> Aplicar aprox. <strong>${gramosPhMenos} g</strong> para bajar de ${phActual} a 7.4.`);
+        } else if (phActual < 7.2) {
+            const pasos = (7.4 - phActual) / 0.2;
+            const gramosPhMas = Math.round(pasos * 10 * vol);
+            sugerencias.push(`• <strong>Elevador de pH (pH+):</strong> Aplicar aprox. <strong>${gramosPhMas} g</strong> para subir de ${phActual} a 7.4.`);
+        } else {
+            sugerencias.push(`• <strong>Nivel pH OK (${phActual}):</strong> Dentro de rango óptimo (7.2 – 7.6).`);
+        }
+    }
+
+    // 4. Alguicida mantención semanal: 5 ml por m³ (50 ml cada 10 m³)
+    const mlAlguicida = Math.round(vol * 5);
+    sugerencias.push(`• <strong>Alguicida Mantención:</strong> <strong>${mlAlguicida} ml</strong> semanal para ${vol} m³.`);
+
+    contenedor.innerHTML = sugerencias.join('');
+};
+
+window.alternarMetodoPagoModal = () => {
+    const estado = document.getElementById('vis-estado-pago').value;
+    const selectMetodo = document.getElementById('vis-metodo-pago');
+    const esPagado = estado === 'Pagado';
+    selectMetodo.disabled = !esPagado;
+    selectMetodo.classList.toggle('bg-slate-100', !esPagado);
+};
+
 window.abrirModalVisita = (id) => {
     visitaActivaId = id;
+    const item = db.agenda.find(a => a.id === id);
+    const cli = item ? db.clientes.find(c => c.id === item.clienteId) : null;
+    volumenPiscinaActiva = cli && cli.piscina ? Number(cli.piscina.volumenM3) : 0;
+
+    document.getElementById('modal-badge-volumen').textContent = `${volumenPiscinaActiva} m³`;
+    document.getElementById('calc-vol-titulo').textContent = `${volumenPiscinaActiva} m³`;
+    document.getElementById('vis-estado-pago').value = 'Pendiente';
+    alternarMetodoPagoModal();
+    actualizarCalculadoraDosis();
+
     document.getElementById('modal-lista-insumos').innerHTML = db.quimicos.map(q => {
         const trib = calcularTributario(q.valorNeto, false);
         return `
@@ -627,6 +865,7 @@ window.abrirModalVisita = (id) => {
 
 window.cerrarModalVisita = () => {
     visitaActivaId = null;
+    volumenPiscinaActiva = 0;
     document.getElementById('modal-visita').classList.add('hidden');
 };
 
@@ -640,11 +879,16 @@ document.getElementById('form-completar-visita').addEventListener('submit', asyn
         if (cantidad > 0) insumosUsados.push({ quimicoId: input.dataset.quimicoId, cantidad });
     });
 
+    const estadoPago = document.getElementById('vis-estado-pago').value;
+    const metodoPago = estadoPago === 'Pagado' ? document.getElementById('vis-metodo-pago').value : '';
+
     await completarVisitaDB(visitaActivaId, {
         cloro: document.getElementById('vis-cloro').value,
         ph: document.getElementById('vis-ph').value,
         notas: document.getElementById('vis-notas').value,
-        insumosUsados
+        insumosUsados,
+        estadoPago,
+        metodoPago
     });
 
     cerrarModalVisita();
@@ -747,6 +991,8 @@ window.exportarExcel = () => {
             Insumos_Aplicados: formatearInsumosTexto(item.insumosUsados),
             Cloro: item.cloro,
             pH: item.ph,
+            Estado_Pago: item.estadoPago || 'Pendiente',
+            Medio_Pago: item.metodoPago || '',
             Neto_CLP: costos.neto,
             IVA_19_CLP: costos.iva,
             Total_Bruto_CLP: costos.total,

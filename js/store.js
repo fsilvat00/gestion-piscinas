@@ -8,12 +8,13 @@ function verificarError(error, contexto) {
 }
 
 export async function obtenerDB() {
-    const [resClientes, resServicios, resQuimicos, resAgenda, resPerfiles] = await Promise.all([
+    const [resClientes, resServicios, resQuimicos, resAgenda, resPerfiles, resMensajes] = await Promise.all([
         supabase.from('clientes').select('*').order('created_at', { ascending: false }),
         supabase.from('servicios').select('*').order('created_at', { ascending: true }),
         supabase.from('quimicos').select('*').order('created_at', { ascending: true }),
         supabase.from('agenda').select('*').order('fecha', { ascending: true }),
-        supabase.from('perfiles').select('*').order('created_at', { ascending: true })
+        supabase.from('perfiles').select('*').order('created_at', { ascending: true }),
+        supabase.from('mensajes_clientes').select('*').order('created_at', { ascending: false })
     ]);
 
     return {
@@ -44,12 +45,21 @@ export async function obtenerDB() {
             clienteId: a.cliente_id,
             servicioId: a.servicio_id,
             estado: a.estado,
+            estadoPago: a.estado_pago || 'Pendiente',
+            metodoPago: a.metodo_pago || '',
             cloro: a.cloro,
             ph: a.ph,
             insumosUsados: a.insumos_usados || [],
             notas: a.notas
         })),
-        perfiles: resPerfiles.data || []
+        perfiles: resPerfiles.data || [],
+        mensajesClientes: (resMensajes.data || []).map(m => ({
+            id: m.id,
+            clienteId: m.cliente_id,
+            mensaje: m.mensaje,
+            estado: m.estado || 'Pendiente',
+            createdAt: m.created_at
+        }))
     };
 }
 
@@ -122,7 +132,9 @@ export async function crearAgendaDB(a) {
         hora: a.hora,
         cliente_id: a.clienteId,
         servicio_id: a.servicioId,
-        estado: 'Programado'
+        estado: 'Programado',
+        estado_pago: 'Pendiente',
+        metodo_pago: ''
     }]);
     verificarError(error, 'Agendar Visita');
 }
@@ -133,9 +145,19 @@ export async function completarVisitaDB(id, datos) {
         cloro: datos.cloro,
         ph: datos.ph,
         insumos_usados: datos.insumosUsados,
-        notas: datos.notas
+        notas: datos.notas,
+        estado_pago: datos.estadoPago,
+        metodo_pago: datos.metodoPago
     }).eq('id', id);
     verificarError(error, 'Completar Visita');
+}
+
+export async function actualizarPagoVisitaDB(id, estadoPago, metodoPago) {
+    const { error } = await supabase.from('agenda').update({
+        estado_pago: estadoPago,
+        metodo_pago: estadoPago === 'Pagado' ? metodoPago : ''
+    }).eq('id', id);
+    verificarError(error, 'Actualizar Estado de Pago');
 }
 
 export async function eliminarAgendaDB(id) {
@@ -166,4 +188,23 @@ export async function consultarClientePorRutDB(rut) {
     const { data, error } = await supabase.rpc('consultar_portal_cliente', { rut_buscado: rut });
     if (error) throw error;
     return data;
+}
+
+export async function enviarMensajePortalClienteDB(rut, mensaje) {
+    const { data, error } = await supabase.rpc('enviar_mensaje_portal_cliente', {
+        rut_buscado: rut,
+        texto_mensaje: mensaje
+    });
+    if (error) throw error;
+    return data;
+}
+
+export async function marcarMensajeAtendidoDB(id) {
+    const { error } = await supabase.from('mensajes_clientes').update({ estado: 'Atendido' }).eq('id', id);
+    verificarError(error, 'Actualizar Mensaje');
+}
+
+export async function eliminarMensajeClienteDB(id) {
+    const { error } = await supabase.from('mensajes_clientes').delete().eq('id', id);
+    verificarError(error, 'Eliminar Mensaje');
 }

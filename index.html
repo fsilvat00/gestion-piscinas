@@ -35,7 +35,7 @@
             </div>
 
             <div id="bloque-acceso-cliente" class="hidden space-y-3">
-                <p class="text-xs text-slate-500">Ingresa tu RUT para revisar el estado de tu piscina, próximas visitas y solicitar contacto.</p>
+                <p class="text-xs text-slate-500">Ingresa tu RUT para revisar el estado de tu piscina, tus pagos, próximas visitas o enviar un mensaje al equipo.</p>
                 <form id="form-portal-cliente" onsubmit="event.preventDefault()" class="space-y-3">
                     <input type="text" id="portal-rut" placeholder="Ej: 12.345.678-9" required class="w-full border rounded-lg px-3 py-2 text-sm">
                     <p id="portal-error" class="text-xs text-red-600 hidden"></p>
@@ -69,7 +69,10 @@
                 </button>
                 <div class="flex flex-wrap items-center gap-2">
                     <nav class="flex flex-wrap gap-1 bg-slate-100 p-1 rounded-xl">
-                        <button id="nav-home" onclick="cambiarVista('home')" class="px-3 py-1.5 rounded-lg text-sm font-medium bg-sky-600 text-white">Hoy</button>
+                        <button id="nav-home" onclick="cambiarVista('home')" class="px-3 py-1.5 rounded-lg text-sm font-medium bg-sky-600 text-white flex items-center gap-1.5">
+                            <span>Hoy</span>
+                            <span id="badge-mensajes-hoy" class="hidden bg-amber-500 text-white text-[10px] font-bold px-1.5 py-0.2 rounded-full">0</span>
+                        </button>
                         <button id="nav-agenda" onclick="cambiarVista('agenda')" class="px-3 py-1.5 rounded-lg text-sm font-medium text-slate-600">Calendario</button>
                         <button id="nav-clientes" onclick="cambiarVista('clientes')" class="px-3 py-1.5 rounded-lg text-sm font-medium text-slate-600">Clientes</button>
                         <button id="nav-servicios" onclick="cambiarVista('servicios')" class="px-3 py-1.5 rounded-lg text-sm font-medium text-slate-600">Servicios</button>
@@ -99,6 +102,15 @@
                         </button>
                     </div>
                 </div>
+
+                <div id="bloque-mensajes-portal" class="hidden bg-amber-50 p-5 rounded-xl border border-amber-200 shadow-sm space-y-3">
+                    <div class="flex items-center justify-between">
+                        <h3 class="font-bold text-sm text-amber-900">Solicitudes y Mensajes Internos de Clientes</h3>
+                        <span id="contador-mensajes-pendientes" class="text-xs font-semibold bg-amber-200 text-amber-900 px-2.5 py-0.5 rounded-full"></span>
+                    </div>
+                    <div id="lista-mensajes-portal" class="space-y-2"></div>
+                </div>
+
                 <div id="lista-citas-hoy" class="space-y-3"></div>
             </section>
 
@@ -242,6 +254,7 @@
                                 <th class="p-3">Fecha</th>
                                 <th class="p-3">Cliente</th>
                                 <th class="p-3">Detalle, Insumos y Bitácora</th>
+                                <th class="p-3">Estado Pago</th>
                                 <th class="p-3 text-right">Neto</th>
                                 <th class="p-3 text-right">IVA</th>
                                 <th class="p-3 text-right">Total</th>
@@ -290,24 +303,55 @@
         </main>
     </div>
 
-    <div id="modal-visita" class="hidden fixed inset-0 bg-slate-900/50 flex items-center justify-center p-4 z-50">
-        <div class="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl">
-            <h3 class="font-bold text-lg text-slate-900">Registrar Visita en Terreno</h3>
+    <div id="modal-visita" class="hidden fixed inset-0 bg-slate-900/50 flex items-center justify-center p-4 z-50 overflow-y-auto">
+        <div class="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-xl my-6">
+            <div class="flex items-center justify-between">
+                <h3 class="font-bold text-lg text-slate-900">Registrar Visita en Terreno</h3>
+                <span id="modal-badge-volumen" class="text-xs font-bold bg-sky-100 text-sky-800 px-2.5 py-1 rounded-full">0 m³</span>
+            </div>
             <form id="form-completar-visita" onsubmit="event.preventDefault()" class="space-y-4">
                 <div class="grid grid-cols-2 gap-3">
                     <div>
-                        <label class="text-xs font-semibold text-slate-600">Cloro Libre</label>
-                        <input type="text" id="vis-cloro" value="1.5 ppm" required class="w-full border rounded-lg px-3 py-2 text-sm mt-1">
+                        <label class="text-xs font-semibold text-slate-600">Cloro Libre (ppm)</label>
+                        <input type="text" id="vis-cloro" value="1.5 ppm" oninput="actualizarCalculadoraDosis()" required class="w-full border rounded-lg px-3 py-2 text-sm mt-1">
                     </div>
                     <div>
                         <label class="text-xs font-semibold text-slate-600">Nivel pH</label>
-                        <input type="text" id="vis-ph" value="7.4" required class="w-full border rounded-lg px-3 py-2 text-sm mt-1">
+                        <input type="text" id="vis-ph" value="7.4" oninput="actualizarCalculadoraDosis()" required class="w-full border rounded-lg px-3 py-2 text-sm mt-1">
                     </div>
                 </div>
+
+                <div class="bg-sky-50 border border-sky-200 rounded-xl p-3 space-y-1.5">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-bold text-sky-900">Calculadora de Dosis Sugerida (<span id="calc-vol-titulo">0 m³</span>)</span>
+                        <span class="text-[11px] text-sky-700">Objetivo: Cloro 1.5–2.0 ppm | pH 7.2–7.6</span>
+                    </div>
+                    <div id="resultado-calculadora-dosis" class="text-xs text-slate-700 space-y-1"></div>
+                </div>
+
                 <div>
                     <label class="text-xs font-semibold text-slate-600 block mb-2">Químicos e Insumos Utilizados (Se suman al cobro)</label>
-                    <div id="modal-lista-insumos" class="max-h-40 overflow-y-auto space-y-2 border rounded-lg p-3 bg-slate-50"></div>
+                    <div id="modal-lista-insumos" class="max-h-36 overflow-y-auto space-y-2 border rounded-lg p-3 bg-slate-50"></div>
                 </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="text-xs font-semibold text-slate-600">Estado de Pago</label>
+                        <select id="vis-estado-pago" onchange="alternarMetodoPagoModal()" class="w-full border rounded-lg px-3 py-2 text-sm mt-1">
+                            <option value="Pendiente">Pendiente de Pago</option>
+                            <option value="Pagado">Pagado</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="text-xs font-semibold text-slate-600">Medio de Pago</label>
+                        <select id="vis-metodo-pago" disabled class="w-full border rounded-lg px-3 py-2 text-sm mt-1 bg-slate-100">
+                            <option value="Transferencia">Transferencia</option>
+                            <option value="Efectivo">Efectivo</option>
+                            <option value="Tarjeta">Tarjeta</option>
+                        </select>
+                    </div>
+                </div>
+
                 <div>
                     <label class="text-xs font-semibold text-slate-600">Observaciones Técnicas</label>
                     <input type="text" id="vis-notas" value="Limpieza completa y niveles estables." class="w-full border rounded-lg px-3 py-2 text-sm mt-1">
