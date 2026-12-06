@@ -27,6 +27,7 @@ export async function obtenerDB() {
             direccion: c.direccion,
             diaMantencion: c.dia_mantencion || '',
             valorMantencionNeto: Number(c.valor_mantencion_neto) || 0,
+            quimicosIncluidos: Boolean(c.quimicos_incluidos),
             piscina: { volumenM3: c.volumen_m3, revestimiento: c.revestimiento, filtro: c.filtro }
         })),
         servicios: (resServicios.data || []).map(s => ({
@@ -49,13 +50,19 @@ export async function obtenerDB() {
             valorServicioNeto: a.valor_servicio_neto !== null && a.valor_servicio_neto !== undefined
                 ? Number(a.valor_servicio_neto)
                 : null,
+            cobrarInsumos: a.cobrar_insumos !== null && a.cobrar_insumos !== undefined
+                ? Boolean(a.cobrar_insumos)
+                : null,
             estado: a.estado,
             estadoPago: a.estado_pago || 'Pendiente',
             metodoPago: a.metodo_pago || '',
-            cloro: a.cloro,
-            ph: a.ph,
+            cloro: a.cloro || '',
+            cloroTotal: a.cloro_total || '',
+            ph: a.ph || '',
+            alcalinidad: a.alcalinidad || '',
+            carbonatos: a.carbonatos || '',
             insumosUsados: a.insumos_usados || [],
-            notas: a.notas
+            notas: a.notas || ''
         })),
         perfiles: resPerfiles.data || [],
         mensajesClientes: (resMensajes.data || []).map(m => ({
@@ -77,6 +84,7 @@ export async function crearClienteDB(c) {
         direccion: c.direccion,
         dia_mantencion: c.diaMantencion || '',
         valor_mantencion_neto: Number(c.valorMantencionNeto) || 0,
+        quimicos_incluidos: Boolean(c.quimicosIncluidos),
         volumen_m3: c.piscina.volumenM3,
         revestimiento: c.piscina.revestimiento,
         filtro: c.piscina.filtro
@@ -93,6 +101,7 @@ export async function actualizarClienteDB(id, c) {
         direccion: c.direccion,
         dia_mantencion: c.diaMantencion || '',
         valor_mantencion_neto: Number(c.valorMantencionNeto) || 0,
+        quimicos_incluidos: Boolean(c.quimicosIncluidos),
         volumen_m3: c.piscina.volumenM3,
         revestimiento: c.piscina.revestimiento,
         filtro: c.piscina.filtro
@@ -152,8 +161,12 @@ export async function completarVisitaDB(id, datos) {
     const { error } = await supabase.from('agenda').update({
         estado: 'Completado',
         valor_servicio_neto: Number(datos.valorServicioNeto) || 0,
+        cobrar_insumos: Boolean(datos.cobrarInsumos),
         cloro: datos.cloro,
+        cloro_total: datos.cloroTotal,
         ph: datos.ph,
+        alcalinidad: datos.alcalinidad,
+        carbonatos: datos.carbonatos,
         insumos_usados: datos.insumosUsados,
         notas: datos.notas,
         estado_pago: datos.estadoPago,

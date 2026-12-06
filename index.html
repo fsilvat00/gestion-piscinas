@@ -168,9 +168,14 @@
                             <option value="Domingo">Día mantención: Domingo</option>
                         </select>
                         <input type="number" id="cli-valor" min="0" placeholder="Valor mantención CLP (0 = tarifa estándar)" class="border rounded-lg px-3 py-2 text-sm">
-                        <label class="flex items-center gap-2 text-xs text-slate-600">
-                            <input type="checkbox" id="cli-valor-iva"> Monto ya incluye retención 15,4%
-                        </label>
+                        <div class="flex flex-col gap-1 text-xs text-slate-600">
+                            <label class="flex items-center gap-2">
+                                <input type="checkbox" id="cli-valor-iva"> Monto incluye ret. 15,4%
+                            </label>
+                            <label class="flex items-center gap-2 font-medium text-emerald-700">
+                                <input type="checkbox" id="cli-quimicos-incluidos"> Mantención incluye químicos
+                            </label>
+                        </div>
                         <button type="submit" id="btn-submit-cli" class="bg-sky-600 hover:bg-sky-700 text-white font-medium rounded-lg px-4 py-2 text-sm md:col-span-4">Guardar Cliente</button>
                     </form>
                 </div>
@@ -181,7 +186,7 @@
                                 <th class="p-3">Cliente / RUT</th>
                                 <th class="p-3">Contacto</th>
                                 <th class="p-3">Especificaciones Piscina</th>
-                                <th class="p-3">Día y Tarifa</th>
+                                <th class="p-3">Día y Plan</th>
                                 <th class="p-3 text-right">Acciones</th>
                             </tr>
                         </thead>
@@ -205,7 +210,7 @@
                 </div>
 
                 <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-                    <h3 class="font-bold text-sm text-slate-800 mb-3">Configuración de Ficha, Día Habitual y Valor de Mantención</h3>
+                    <h3 class="font-bold text-sm text-slate-800 mb-3">Configuración de Ficha, Día Habitual y Plan de Mantención</h3>
                     <form id="form-perfil-cliente-detalle" onsubmit="event.preventDefault()" class="grid grid-cols-1 md:grid-cols-4 gap-3 items-center">
                         <input type="text" id="pcli-nombre" placeholder="Nombre o Razón Social" required class="border rounded-lg px-3 py-2 text-sm">
                         <input type="text" id="pcli-rut" placeholder="RUT" required class="border rounded-lg px-3 py-2 text-sm">
@@ -239,9 +244,14 @@
                             <option value="Domingo">Día mantención: Domingo</option>
                         </select>
                         <input type="number" id="pcli-valor" min="0" placeholder="Valor mantención CLP" class="border rounded-lg px-3 py-2 text-sm font-medium">
-                        <label class="flex items-center gap-2 text-xs text-slate-600">
-                            <input type="checkbox" id="pcli-valor-iva"> Monto incluye ret. 15,4%
-                        </label>
+                        <div class="flex flex-col gap-1 text-xs text-slate-600">
+                            <label class="flex items-center gap-2">
+                                <input type="checkbox" id="pcli-valor-iva"> Monto incluye ret. 15,4%
+                            </label>
+                            <label class="flex items-center gap-2 font-medium text-emerald-700">
+                                <input type="checkbox" id="pcli-quimicos-incluidos"> Mantención incluye químicos
+                            </label>
+                        </div>
                         <button type="submit" class="bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-lg px-4 py-2 text-sm md:col-span-4">
                             Guardar Cambios del Cliente
                         </button>
@@ -271,7 +281,7 @@
 
                 <div class="space-y-3">
                     <div class="flex items-center justify-between">
-                        <h3 class="font-bold text-base text-slate-900">Historial Propio del Cliente (Visitas, Insumos y Cobros)</h3>
+                        <h3 class="font-bold text-base text-slate-900">Historial Propio del Cliente (Visitas, Parámetros, Insumos y Cobros)</h3>
                         <span id="perfil-total-visitas-badge" class="text-xs font-semibold bg-slate-200 text-slate-700 px-2.5 py-0.5 rounded-full"></span>
                     </div>
                     <div id="perfil-historial-cliente" class="space-y-3"></div>
@@ -357,7 +367,7 @@
                             <tr>
                                 <th class="p-3">Fecha</th>
                                 <th class="p-3">Cliente</th>
-                                <th class="p-3">Detalle, Insumos y Bitácora</th>
+                                <th class="p-3">Detalle, Parámetros e Insumos</th>
                                 <th class="p-3">Estado Pago</th>
                                 <th class="p-3 text-right">Líquido</th>
                                 <th class="p-3 text-right">Ret. 15,4%</th>
@@ -415,21 +425,33 @@
                 <span id="modal-badge-volumen" class="text-xs font-bold bg-sky-100 text-sky-800 px-2.5 py-1 rounded-full">0 m³</span>
             </div>
             <form id="form-completar-visita" onsubmit="event.preventDefault()" class="space-y-4">
-                <div class="grid grid-cols-2 gap-3">
+                <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
                     <div>
                         <label class="text-xs font-semibold text-slate-600">Cloro Libre (ppm)</label>
                         <input type="text" id="vis-cloro" value="1.5 ppm" oninput="actualizarCalculadoraDosis()" required class="w-full border rounded-lg px-3 py-2 text-sm mt-1">
                     </div>
                     <div>
+                        <label class="text-xs font-semibold text-slate-600">Cloro Total (ppm)</label>
+                        <input type="text" id="vis-cloro-total" value="1.5 ppm" oninput="actualizarCalculadoraDosis()" required class="w-full border rounded-lg px-3 py-2 text-sm mt-1">
+                    </div>
+                    <div>
                         <label class="text-xs font-semibold text-slate-600">Nivel pH</label>
                         <input type="text" id="vis-ph" value="7.4" oninput="actualizarCalculadoraDosis()" required class="w-full border rounded-lg px-3 py-2 text-sm mt-1">
+                    </div>
+                    <div>
+                        <label class="text-xs font-semibold text-slate-600">Alcalinidad (ppm)</label>
+                        <input type="text" id="vis-alcalinidad" value="100 ppm" oninput="actualizarCalculadoraDosis()" required class="w-full border rounded-lg px-3 py-2 text-sm mt-1">
+                    </div>
+                    <div class="col-span-2">
+                        <label class="text-xs font-semibold text-slate-600">Carbonatos / Dureza (ppm)</label>
+                        <input type="text" id="vis-carbonatos" value="250 ppm" oninput="actualizarCalculadoraDosis()" required class="w-full border rounded-lg px-3 py-2 text-sm mt-1">
                     </div>
                 </div>
 
                 <div class="bg-sky-50 border border-sky-200 rounded-xl p-3 space-y-1.5">
                     <div class="flex items-center justify-between">
                         <span class="text-xs font-bold text-sky-900">Calculadora de Dosis Sugerida (<span id="calc-vol-titulo">0 m³</span>)</span>
-                        <span class="text-[11px] text-sky-700">Objetivo: Cloro 1.5–2.0 ppm | pH 7.2–7.6</span>
+                        <span class="text-[11px] text-sky-700">Cloro 1.5–2 | pH 7.2–7.6 | Alc. 80–120</span>
                     </div>
                     <div id="resultado-calculadora-dosis" class="text-xs text-slate-700 space-y-1"></div>
                 </div>
@@ -440,7 +462,13 @@
                 </div>
 
                 <div>
-                    <label class="text-xs font-semibold text-slate-600 block mb-2">Químicos e Insumos Utilizados (Editables — se suman al cobro)</label>
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                        <label class="text-xs font-semibold text-slate-600">Químicos e Insumos Aplicados</label>
+                        <label class="flex items-center gap-1.5 text-xs font-semibold text-emerald-700 cursor-pointer">
+                            <input type="checkbox" id="vis-insumos-incluidos">
+                            <span>Químicos incluidos en mantención ($0)</span>
+                        </label>
+                    </div>
                     <div id="modal-lista-insumos" class="max-h-36 overflow-y-auto space-y-2 border rounded-lg p-3 bg-slate-50"></div>
                 </div>
 

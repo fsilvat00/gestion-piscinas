@@ -236,7 +236,10 @@ async function cargarVistaPortalCliente(rut) {
                     </div>
                     <div class="font-semibold text-sm text-slate-900">${v.servicio}</div>
                     ${v.estado === 'Completado' ? `
-                        <div class="text-xs text-slate-600">Cloro Libre: <strong>${v.cloro}</strong> | pH: <strong>${v.ph}</strong></div>
+                        <div class="text-xs text-slate-600">
+                            Cloro Libre: <strong>${v.cloro}</strong> | Cloro Total: <strong>${v.cloroTotal || '-'}</strong> | pH: <strong>${v.ph}</strong> |
+                            Alcalinidad: <strong>${v.alcalinidad || '-'}</strong> | Carbonatos: <strong>${v.carbonatos || '-'}</strong>
+                        </div>
                         <div class="text-xs italic text-slate-500">${v.notas || ''}</div>
                     ` : '<div class="text-xs text-slate-500">Visita agendada próxima</div>'}
                 </div>
@@ -365,11 +368,15 @@ window.enviarWhatsAppVisita = (id) => {
         const estadoPagoTxt = item.estadoPago === 'Pagado'
             ? `Pagado${item.metodoPago ? ` (${item.metodoPago})` : ''}`
             : 'Pendiente de pago';
+        const detalleQuimicosCobro = costos.insumosIncluidos
+            ? ' (incluidos en plan)'
+            : '';
         mensaje = `Hola *${cli.nombre}*, te enviamos el reporte técnico de tu visita de hoy (${item.fecha}):\n\n` +
                   `• *Servicio:* ${srv.nombre}\n` +
-                  `• *Cloro Libre:* ${item.cloro}\n` +
-                  `• *Nivel pH:* ${item.ph}\n` +
-                  `• *Insumos aplicados:* ${insumosTxt}\n` +
+                  `• *Cloro Libre:* ${item.cloro || '-'} | *Cloro Total:* ${item.cloroTotal || '-'}\n` +
+                  `• *Nivel pH:* ${item.ph || '-'}\n` +
+                  `• *Alcalinidad:* ${item.alcalinidad || '-'} | *Carbonatos:* ${item.carbonatos || '-'}\n` +
+                  `• *Insumos aplicados:* ${insumosTxt}${detalleQuimicosCobro}\n` +
                   `• *Observaciones:* ${item.notas}\n\n` +
                   `*Resumen (${cli.tipoDocumento}):*\n` +
                   `Líquido: ${formatearCLP(costos.neto)} | Ret. 2ª Cat. (15,4%): ${formatearCLP(costos.iva)}\n` +
@@ -396,14 +403,22 @@ function calcularTotalVisita(item) {
         ? Number(item.valorServicioNeto)
         : (tieneTarifaCliente ? Number(cli.valorMantencionNeto) : Number(srv.valorNeto));
 
-    const netoInsumos = (item.insumosUsados || []).reduce((acc, u) => {
+    const debeCobrarInsumos = item.cobrarInsumos !== null && item.cobrarInsumos !== undefined
+        ? Boolean(item.cobrarInsumos)
+        : !(cli && cli.quimicosIncluidos);
+
+    const netoInsumosBruto = (item.insumosUsados || []).reduce((acc, u) => {
         const q = db.quimicos.find(itemQ => itemQ.id === u.quimicoId);
         return acc + (q ? q.valorNeto * u.cantidad : 0);
     }, 0);
+
+    const netoInsumos = debeCobrarInsumos ? netoInsumosBruto : 0;
+
     return {
         netoServicio,
         esTarifaPersonalizada: Boolean(tieneCobroGuardado || tieneTarifaCliente),
         netoInsumos,
+        insumosIncluidos: !debeCobrarInsumos,
         ...calcularTributario(netoServicio + netoInsumos, false)
     };
 }
@@ -449,7 +464,8 @@ function crearTarjetaVisitaHTML(item, mostrarDireccion = false) {
                 </div>
                 <p class="text-sm text-slate-600">${srv.nombre}${mostrarDireccion && cli.direccion ? ` — <span class="text-slate-500">${cli.direccion}</span>` : ''}</p>
                 <p class="text-xs text-slate-500 mt-1">
-                    Servicio${costos.esTarifaPersonalizada ? ' (personalizado)' : ''}: ${formatearCLP(costos.netoServicio)} + Insumos: ${formatearCLP(costos.netoInsumos)} | 
+                    Servicio${costos.esTarifaPersonalizada ? ' (personalizado)' : ''}: ${formatearCLP(costos.netoServicio)} +
+                    Insumos: ${costos.insumosIncluidos ? '<span class="text-emerald-700 font-semibold">Incluidos ($0)</span>' : formatearCLP(costos.netoInsumos)} |
                     Ret. 15,4%: ${formatearCLP(costos.iva)} | <strong>Bruto: ${formatearCLP(costos.total)}</strong> (${cli.tipoDocumento})
                 </p>
             </div>
@@ -465,8 +481,9 @@ function crearTarjetaVisitaHTML(item, mostrarDireccion = false) {
                         Eliminar
                     </button>
                 ` : `
-                    <div class="text-xs text-right text-slate-600 bg-slate-50 p-2.5 rounded-lg border max-w-xs">
-                        <div>Cloro: <strong>${item.cloro}</strong> | pH: <strong>${item.ph}</strong></div>
+                    <div class="text-xs text-right text-slate-600 bg-slate-50 p-2.5 rounded-lg border max-w-sm">
+                        <div>Cloro L/T: <strong>${item.cloro || '-'} / ${item.cloroTotal || '-'}</strong> | pH: <strong>${item.ph || '-'}</strong></div>
+                        <div>Alc.: <strong>${item.alcalinidad || '-'}</strong> | Carb.: <strong>${item.carbonatos || '-'}</strong></div>
                         <div class="text-sky-700 font-medium mt-0.5">${formatearInsumosTexto(item.insumosUsados)}</div>
                         <div class="italic text-slate-500 mt-0.5">${item.notas}</div>
                     </div>
@@ -588,10 +605,16 @@ function renderizarClientes() {
                 <td class="p-3 text-sm text-slate-600">${c.direccion}<br><span class="text-xs text-sky-600">${c.telefono}</span></td>
                 <td class="p-3 text-sm text-slate-600">${c.piscina.volumenM3} m³ • ${c.piscina.revestimiento} (${c.piscina.filtro})</td>
                 <td class="p-3 text-xs">
-                    ${c.diaMantencion
-                        ? `<span class="inline-block bg-sky-100 text-sky-800 font-semibold px-2 py-0.5 rounded-full mb-1">${c.diaMantencion}</span>`
-                        : `<span class="inline-block bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full mb-1">Sin día fijo</span>`
-                    }
+                    <div class="flex flex-wrap gap-1 mb-1">
+                        ${c.diaMantencion
+                            ? `<span class="inline-block bg-sky-100 text-sky-800 font-semibold px-2 py-0.5 rounded-full">${c.diaMantencion}</span>`
+                            : `<span class="inline-block bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full">Sin día fijo</span>`
+                        }
+                        ${c.quimicosIncluidos
+                            ? `<span class="inline-block bg-emerald-100 text-emerald-800 font-semibold px-2 py-0.5 rounded-full">Químicos inc.</span>`
+                            : `<span class="inline-block bg-amber-50 text-amber-800 px-2 py-0.5 rounded-full">Químicos aparte</span>`
+                        }
+                    </div>
                     <div class="text-slate-700 font-medium">
                         ${tieneValorPropio
                             ? `${formatearCLP(tribCliente.neto)} líq. <span class="text-slate-400">(${formatearCLP(tribCliente.total)} bruto)</span>`
@@ -635,6 +658,7 @@ window.abrirPerfilCliente = (id) => {
     document.getElementById('pcli-dia').value = c.diaMantencion || '';
     document.getElementById('pcli-valor').value = Number(c.valorMantencionNeto) > 0 ? c.valorMantencionNeto : '';
     document.getElementById('pcli-valor-iva').checked = false;
+    document.getElementById('pcli-quimicos-incluidos').checked = Boolean(c.quimicosIncluidos);
 
     secciones.forEach(s => {
         const secEl = document.getElementById(`vista-${s}`);
@@ -715,7 +739,7 @@ window.renderizarPerfilCliente = () => {
 
     document.getElementById('perfil-cli-titulo').textContent = c.nombre;
     document.getElementById('perfil-cli-subtitulo').textContent =
-        `RUT: ${c.rut} • ${c.direccion} • Piscina ${c.piscina.volumenM3} m³ • Día habitual: ${c.diaMantencion || 'Sin día fijo'}`;
+        `RUT: ${c.rut} • ${c.direccion} • Piscina ${c.piscina.volumenM3} m³ • Día habitual: ${c.diaMantencion || 'Sin día fijo'} • ${c.quimicosIncluidos ? 'Químicos incluidos en mantención' : 'Químicos se cobran aparte'}`;
 
     document.getElementById('perfil-resumen-mensual').innerHTML = `
         <div class="bg-slate-50 p-3 rounded-xl border">
@@ -773,6 +797,7 @@ document.getElementById('form-perfil-cliente-detalle').addEventListener('submit'
         direccion: document.getElementById('pcli-dir').value,
         diaMantencion: document.getElementById('pcli-dia').value,
         valorMantencionNeto,
+        quimicosIncluidos: document.getElementById('pcli-quimicos-incluidos').checked,
         piscina: {
             volumenM3: Number(document.getElementById('pcli-m3').value),
             revestimiento: document.getElementById('pcli-rev').value,
@@ -840,8 +865,12 @@ window.exportarCierreMensualClienteExcel = () => {
             Hora: v.hora,
             Servicio: srv.nombre,
             Insumos_Aplicados: formatearInsumosTexto(v.insumosUsados),
-            Cloro: v.cloro,
+            Quimicos_Incluidos: cost.insumosIncluidos ? 'Sí' : 'No',
+            Cloro_Libre: v.cloro,
+            Cloro_Total: v.cloroTotal,
             pH: v.ph,
+            Alcalinidad: v.alcalinidad,
+            Carbonatos: v.carbonatos,
             Servicio_Liquido_CLP: cost.netoServicio,
             Insumos_Liquido_CLP: cost.netoInsumos,
             Total_Liquido_CLP: cost.neto,
@@ -858,8 +887,12 @@ window.exportarCierreMensualClienteExcel = () => {
         Hora: '',
         Servicio: `${datos.completadasMes.length} visitas`,
         Insumos_Aplicados: '',
-        Cloro: '',
+        Quimicos_Incluidos: '',
+        Cloro_Libre: '',
+        Cloro_Total: '',
         pH: '',
+        Alcalinidad: '',
+        Carbonatos: '',
         Servicio_Liquido_CLP: datos.sumaServicios,
         Insumos_Liquido_CLP: datos.sumaInsumos,
         Total_Liquido_CLP: datos.sumaLiquido,
@@ -891,6 +924,7 @@ window.editarCliente = (id) => {
     document.getElementById('cli-dia').value = c.diaMantencion || '';
     document.getElementById('cli-valor').value = Number(c.valorMantencionNeto) > 0 ? c.valorMantencionNeto : '';
     document.getElementById('cli-valor-iva').checked = false;
+    document.getElementById('cli-quimicos-incluidos').checked = Boolean(c.quimicosIncluidos);
 
     document.getElementById('titulo-form-cliente').textContent = 'Editando Cliente';
     document.getElementById('btn-submit-cli').textContent = 'Actualizar Cliente';
@@ -1134,8 +1168,10 @@ function renderizarAgendaYHistorial() {
                 <td class="p-3 font-medium">${cli.nombre} <span class="text-xs text-slate-400">(${cli.tipoDocumento})</span></td>
                 <td class="p-3">
                     <div>${srv.nombre}</div>
-                    <div class="text-xs text-sky-700">${formatearInsumosTexto(item.insumosUsados)}</div>
-                    <div class="text-xs text-slate-500">Cloro: ${item.cloro} | pH: ${item.ph} — ${item.notas}</div>
+                    <div class="text-xs text-sky-700">${formatearInsumosTexto(item.insumosUsados)}${costos.insumosIncluidos ? ' (incluidos)' : ''}</div>
+                    <div class="text-xs text-slate-500">
+                        Cloro L/T: ${item.cloro || '-'} / ${item.cloroTotal || '-'} | pH: ${item.ph || '-'} | Alc.: ${item.alcalinidad || '-'} | Carb.: ${item.carbonatos || '-'} — ${item.notas}
+                    </div>
                 </td>
                 <td class="p-3">
                     <button type="button" onclick="cambiarEstadoPagoRapido('${item.id}', '${item.estadoPago}')"
@@ -1175,8 +1211,11 @@ window.eliminarVisita = async (id) => {
 
 window.actualizarCalculadoraDosis = () => {
     const vol = Number(volumenPiscinaActiva) || 0;
-    const cloroActual = parseFloat((document.getElementById('vis-cloro').value || '').replace(',', '.'));
+    const cloroLibre = parseFloat((document.getElementById('vis-cloro').value || '').replace(',', '.'));
+    const cloroTotal = parseFloat((document.getElementById('vis-cloro-total').value || '').replace(',', '.'));
     const phActual = parseFloat((document.getElementById('vis-ph').value || '').replace(',', '.'));
+    const alcalinidadActual = parseFloat((document.getElementById('vis-alcalinidad').value || '').replace(',', '.'));
+    const carbonatosActual = parseFloat((document.getElementById('vis-carbonatos').value || '').replace(',', '.'));
     const contenedor = document.getElementById('resultado-calculadora-dosis');
 
     if (!vol) {
@@ -1186,35 +1225,56 @@ window.actualizarCalculadoraDosis = () => {
 
     const sugerencias = [];
 
-    if (!isNaN(cloroActual) && cloroActual < 1.5) {
-        const deficitCloro = Math.max(0, 1.8 - cloroActual);
+    if (!isNaN(cloroLibre) && cloroLibre < 1.5) {
+        const deficitCloro = Math.max(0, 1.8 - cloroLibre);
         const gramosCloro = Math.round(deficitCloro * 1.8 * vol);
-        sugerencias.push(`• <strong>Cloro Granulado:</strong> Aplicar aprox. <strong>${gramosCloro} g</strong> para subir de ${cloroActual} a 1.8 ppm.`);
-    } else if (!isNaN(cloroActual) && cloroActual > 3.0) {
-        sugerencias.push(`• <strong>Cloro Alto (${cloroActual} ppm):</strong> No agregar cloro; mantener filtración y esperar disipación.`);
+        sugerencias.push(`• <strong>Cloro Granulado:</strong> Aplicar aprox. <strong>${gramosCloro} g</strong> para subir cloro libre a 1.8 ppm.`);
+    } else if (!isNaN(cloroLibre) && cloroLibre > 3.0) {
+        sugerencias.push(`• <strong>Cloro Libre Alto (${cloroLibre} ppm):</strong> No agregar cloro; esperar disipación.`);
     } else {
         sugerencias.push(`• <strong>Cloro Libre OK:</strong> Mantener dosificación semanal estándar.`);
     }
 
+    if (!isNaN(cloroLibre) && !isNaN(cloroTotal)) {
+        const cloraminas = Math.max(0, cloroTotal - cloroLibre);
+        if (cloraminas > 0.3) {
+            const gramosChoque = Math.round(cloraminas * 10 * 1.8 * vol);
+            sugerencias.push(`• <strong class="text-amber-800">Cloro Combinado (${cloraminas.toFixed(1)} ppm):</strong> Se sugiere cloración de choque (~<strong>${gramosChoque} g</strong> cloro granulado).`);
+        }
+    }
+
     const tabletas = Math.max(1, Math.round((vol / 22) * 2) / 2);
-    sugerencias.push(`• <strong>Tabletas Triple Acción (200g):</strong> <strong>${tabletas}</strong> tableta(s) en skimmer/boyas para ${vol} m³.`);
+    sugerencias.push(`• <strong>Tabletas Triple Acción (200g):</strong> <strong>${tabletas}</strong> tableta(s) en skimmer/boyas.`);
 
     if (!isNaN(phActual)) {
         if (phActual > 7.6) {
             const pasos = (phActual - 7.4) / 0.2;
             const gramosPhMenos = Math.round(pasos * 10 * vol);
-            sugerencias.push(`• <strong>Reductor de pH (pH-):</strong> Aplicar aprox. <strong>${gramosPhMenos} g</strong> para bajar de ${phActual} a 7.4.`);
+            sugerencias.push(`• <strong>Reductor pH (pH-):</strong> Aplicar aprox. <strong>${gramosPhMenos} g</strong> para bajar pH a 7.4.`);
         } else if (phActual < 7.2) {
             const pasos = (7.4 - phActual) / 0.2;
             const gramosPhMas = Math.round(pasos * 10 * vol);
-            sugerencias.push(`• <strong>Elevador de pH (pH+):</strong> Aplicar aprox. <strong>${gramosPhMas} g</strong> para subir de ${phActual} a 7.4.`);
-        } else {
-            sugerencias.push(`• <strong>Nivel pH OK (${phActual}):</strong> Dentro de rango óptimo (7.2 – 7.6).`);
+            sugerencias.push(`• <strong>Elevador pH (pH+):</strong> Aplicar aprox. <strong>${gramosPhMas} g</strong> para subir pH a 7.4.`);
         }
     }
 
-    const mlAlguicida = Math.round(vol * 5);
-    sugerencias.push(`• <strong>Alguicida Mantención:</strong> <strong>${mlAlguicida} ml</strong> semanal para ${vol} m³.`);
+    if (!isNaN(alcalinidadActual)) {
+        if (alcalinidadActual < 80) {
+            const deficitAlc = 100 - alcalinidadActual;
+            const gramosBicarb = Math.round((deficitAlc / 10) * 17 * vol);
+            sugerencias.push(`• <strong>Alcalinidad Baja (${alcalinidadActual} ppm):</strong> Aplicar aprox. <strong>${gramosBicarb} g</strong> de Bicarbonato de Sodio para llevar a 100 ppm.`);
+        } else if (alcalinidadActual > 120) {
+            sugerencias.push(`• <strong>Alcalinidad Alta (${alcalinidadActual} ppm):</strong> Ajustar gradualmente con reductor de pH/ácido.`);
+        }
+    }
+
+    if (!isNaN(carbonatosActual)) {
+        if (carbonatosActual < 200) {
+            sugerencias.push(`• <strong>Carbonatos / Dureza Baja (${carbonatosActual} ppm):</strong> Evaluar incrementador de dureza cálcica (objetivo 200–400 ppm).`);
+        } else if (carbonatosActual > 400) {
+            sugerencias.push(`• <strong>Carbonatos / Dureza Alta (${carbonatosActual} ppm):</strong> Usar secuestrante de cal / anti-incrustante.`);
+        }
+    }
 
     contenedor.innerHTML = sugerencias.join('');
 };
@@ -1237,12 +1297,16 @@ window.abrirModalVisita = (id) => {
     volumenPiscinaActiva = cli && cli.piscina ? Number(cli.piscina.volumenM3) : 0;
 
     document.getElementById('modal-visita-titulo').textContent =
-        item.estado === 'Completado' ? 'Editar Cobro e Insumos de Visita' : 'Registrar Visita en Terreno';
+        item.estado === 'Completado' ? 'Editar Cobro, Parámetros e Insumos' : 'Registrar Visita en Terreno';
     document.getElementById('modal-badge-volumen').textContent = `${volumenPiscinaActiva} m³`;
     document.getElementById('calc-vol-titulo').textContent = `${volumenPiscinaActiva} m³`;
     document.getElementById('vis-cloro').value = item.cloro || '1.5 ppm';
+    document.getElementById('vis-cloro-total').value = item.cloroTotal || item.cloro || '1.5 ppm';
     document.getElementById('vis-ph').value = item.ph || '7.4';
+    document.getElementById('vis-alcalinidad').value = item.alcalinidad || '100 ppm';
+    document.getElementById('vis-carbonatos').value = item.carbonatos || '250 ppm';
     document.getElementById('vis-valor-servicio').value = costos.netoServicio;
+    document.getElementById('vis-insumos-incluidos').checked = costos.insumosIncluidos;
     document.getElementById('vis-estado-pago').value = item.estadoPago || 'Pendiente';
     document.getElementById('vis-metodo-pago').value = item.metodoPago || 'Transferencia';
     document.getElementById('vis-notas').value = item.notas || 'Limpieza completa y niveles estables.';
@@ -1289,11 +1353,16 @@ document.getElementById('form-completar-visita').addEventListener('submit', asyn
     const estadoPago = document.getElementById('vis-estado-pago').value;
     const metodoPago = estadoPago === 'Pagado' ? document.getElementById('vis-metodo-pago').value : '';
     const valorServicioNeto = Number(document.getElementById('vis-valor-servicio').value) || 0;
+    const insumosIncluidos = document.getElementById('vis-insumos-incluidos').checked;
 
     await completarVisitaDB(visitaActivaId, {
         valorServicioNeto,
+        cobrarInsumos: !insumosIncluidos,
         cloro: document.getElementById('vis-cloro').value,
+        cloroTotal: document.getElementById('vis-cloro-total').value,
         ph: document.getElementById('vis-ph').value,
+        alcalinidad: document.getElementById('vis-alcalinidad').value,
+        carbonatos: document.getElementById('vis-carbonatos').value,
         notas: document.getElementById('vis-notas').value,
         insumosUsados,
         estadoPago,
@@ -1321,6 +1390,7 @@ document.getElementById('form-cliente').addEventListener('submit', async (e) => 
         direccion: document.getElementById('cli-dir').value,
         diaMantencion: document.getElementById('cli-dia').value,
         valorMantencionNeto,
+        quimicosIncluidos: document.getElementById('cli-quimicos-incluidos').checked,
         piscina: {
             volumenM3: Number(document.getElementById('cli-m3').value),
             revestimiento: document.getElementById('cli-rev').value,
@@ -1406,8 +1476,12 @@ window.exportarExcel = () => {
             Documento: cli.tipoDocumento || '',
             Servicio: srv.nombre || '',
             Insumos_Aplicados: formatearInsumosTexto(item.insumosUsados),
-            Cloro: item.cloro,
+            Quimicos_Incluidos: costos.insumosIncluidos ? 'Sí' : 'No',
+            Cloro_Libre: item.cloro,
+            Cloro_Total: item.cloroTotal,
             pH: item.ph,
+            Alcalinidad: item.alcalinidad,
+            Carbonatos: item.carbonatos,
             Estado_Pago: item.estadoPago || 'Pendiente',
             Medio_Pago: item.metodoPago || '',
             Liquido_CLP: costos.neto,
@@ -1425,6 +1499,7 @@ window.exportarExcel = () => {
         Direccion: c.direccion,
         Dia_Mantencion: c.diaMantencion || 'Sin día fijo',
         Valor_Mantencion_Liquido_CLP: Number(c.valorMantencionNeto) || 0,
+        Quimicos_Incluidos: c.quimicosIncluidos ? 'Sí' : 'No',
         Volumen_m3: c.piscina.volumenM3,
         Revestimiento: c.piscina.revestimiento,
         Filtro: c.piscina.filtro
