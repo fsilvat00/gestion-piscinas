@@ -9,8 +9,6 @@ import {
     consultarClientePorRutDB, enviarMensajePortalClienteDB,
     marcarMensajeAtendidoDB, eliminarMensajeClienteDB
 } from './store.js?v=20261206';
-import { calcularTributario, formatearCLP } from './iva.js?v=20261206';import { calcularTributario, formatearCLP } from './iva.js';
-
 let db = { clientes: [], servicios: [], quimicos: [], agenda: [], perfiles: [], mensajesClientes: [] };
 let visitaActivaId = null;
 let volumenPiscinaActiva = 0;
