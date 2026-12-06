@@ -15,6 +15,7 @@ let db = { clientes: [], servicios: [], quimicos: [], agenda: [], perfiles: [], 
 let visitaActivaId = null;
 let volumenPiscinaActiva = 0;
 let clientePerfilActivoId = null;
+let editandoPerfilCliente = false;
 let usuarioActualId = null;
 let usuarioActualEmail = null;
 let perfilActivo = null;
@@ -322,6 +323,7 @@ const secciones = ['home', 'agenda', 'clientes', 'perfil-cliente', 'servicios', 
 window.cambiarVista = (vista) => {
     if (vista !== 'perfil-cliente') {
         clientePerfilActivoId = null;
+        editandoPerfilCliente = false;
     }
     const navActivo = vista === 'perfil-cliente' ? 'clientes' : vista;
     secciones.forEach(s => {
@@ -460,7 +462,7 @@ function crearTarjetaVisitaHTML(item, mostrarDireccion = false) {
                 </div>
                 <div class="flex items-center gap-2 mt-1">
                     <h4 class="font-bold text-slate-900">${cli.nombre}</h4>
-                    ${cli.id ? `<button type="button" onclick="abrirPerfilCliente('${cli.id}')" class="text-xs text-sky-600 hover:underline font-medium">Ver ficha</button>` : ''}
+                    ${cli.id && !clientePerfilActivoId ? `<button type="button" onclick="abrirPerfilCliente('${cli.id}')" class="text-xs text-sky-600 hover:underline font-medium">Ver perfil</button>` : ''}
                 </div>
                 <p class="text-sm text-slate-600">${srv.nombre}${mostrarDireccion && cli.direccion ? ` — <span class="text-slate-500">${cli.direccion}</span>` : ''}</p>
                 <p class="text-xs text-slate-500 mt-1">
@@ -639,14 +641,7 @@ function renderizarClientes() {
     alCambiarClienteAgenda();
 }
 
-window.abrirPerfilCliente = (id) => {
-    clientePerfilActivoId = id;
-    const c = db.clientes.find(item => item.id === id);
-    if (!c) return;
-
-    const mesInput = document.getElementById('perfil-mes-cierre');
-    if (!mesInput.value) mesInput.value = obtenerMesActualLocal();
-
+function sincronizarFormularioPerfilCliente(c) {
     document.getElementById('pcli-nombre').value = c.nombre;
     document.getElementById('pcli-rut').value = c.rut;
     document.getElementById('pcli-doc').value = c.tipoDocumento;
@@ -659,6 +654,38 @@ window.abrirPerfilCliente = (id) => {
     document.getElementById('pcli-valor').value = Number(c.valorMantencionNeto) > 0 ? c.valorMantencionNeto : '';
     document.getElementById('pcli-valor-iva').checked = false;
     document.getElementById('pcli-quimicos-incluidos').checked = Boolean(c.quimicosIncluidos);
+}
+
+window.alternarEdicionPerfilCliente = (forzarEstado = null) => {
+    editandoPerfilCliente = forzarEstado !== null ? forzarEstado : !editandoPerfilCliente;
+    const c = db.clientes.find(item => item.id === clientePerfilActivoId);
+    if (editandoPerfilCliente && c) {
+        sincronizarFormularioPerfilCliente(c);
+    }
+
+    const panel = document.getElementById('panel-editar-perfil-cliente');
+    const btn = document.getElementById('btn-toggle-editar-perfil');
+    panel.classList.toggle('hidden', !editandoPerfilCliente);
+    btn.textContent = editandoPerfilCliente ? 'Cerrar Edición' : 'Editar Perfil';
+    btn.classList.toggle('bg-amber-50', editandoPerfilCliente);
+    btn.classList.toggle('border-amber-300', editandoPerfilCliente);
+    btn.classList.toggle('text-amber-800', editandoPerfilCliente);
+};
+
+window.abrirPerfilCliente = (id) => {
+    clientePerfilActivoId = id;
+    editandoPerfilCliente = false;
+    const c = db.clientes.find(item => item.id === id);
+    if (!c) return;
+
+    const mesInput = document.getElementById('perfil-mes-cierre');
+    if (!mesInput.value) mesInput.value = obtenerMesActualLocal();
+
+    sincronizarFormularioPerfilCliente(c);
+    document.getElementById('panel-editar-perfil-cliente').classList.add('hidden');
+    const btnEdit = document.getElementById('btn-toggle-editar-perfil');
+    btnEdit.textContent = 'Editar Perfil';
+    btnEdit.classList.remove('bg-amber-50', 'border-amber-300', 'text-amber-800');
 
     secciones.forEach(s => {
         const secEl = document.getElementById(`vista-${s}`);
@@ -676,6 +703,7 @@ window.abrirPerfilCliente = (id) => {
 
 window.cerrarPerfilCliente = () => {
     clientePerfilActivoId = null;
+    editandoPerfilCliente = false;
     cambiarVista('clientes');
 };
 
@@ -736,10 +764,40 @@ window.renderizarPerfilCliente = () => {
 
     const mesSeleccionado = document.getElementById('perfil-mes-cierre').value || obtenerMesActualLocal();
     const datos = calcularDatosCierreMensualCliente(c.id, mesSeleccionado);
+    const tieneValorPropio = Number(c.valorMantencionNeto) > 0;
+    const tribCliente = tieneValorPropio ? calcularTributario(c.valorMantencionNeto, false) : null;
 
     document.getElementById('perfil-cli-titulo').textContent = c.nombre;
-    document.getElementById('perfil-cli-subtitulo').textContent =
-        `RUT: ${c.rut} • ${c.direccion} • Piscina ${c.piscina.volumenM3} m³ • Día habitual: ${c.diaMantencion || 'Sin día fijo'} • ${c.quimicosIncluidos ? 'Químicos incluidos en mantención' : 'Químicos se cobran aparte'}`;
+    document.getElementById('perfil-cli-subtitulo').textContent = `RUT: ${c.rut} • ${c.tipoDocumento}`;
+
+    document.getElementById('perfil-ficha-resumen').innerHTML = `
+        <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200/80 space-y-1">
+            <div class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Contacto y Ubicación</div>
+            <div class="text-sm font-medium text-slate-800">${c.direccion}</div>
+            <div class="text-xs text-sky-600 font-medium">${c.telefono}</div>
+        </div>
+        <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200/80 space-y-1">
+            <div class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Ficha Técnica Piscina</div>
+            <div class="text-sm font-medium text-slate-800">${c.piscina.volumenM3} m³ • ${c.piscina.revestimiento}</div>
+            <div class="text-xs text-slate-500">Filtro de ${c.piscina.filtro}</div>
+        </div>
+        <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200/80 space-y-1">
+            <div class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Plan y Tarifa</div>
+            <div class="flex flex-wrap items-center gap-1.5">
+                <span class="text-xs font-semibold px-2 py-0.5 rounded-full ${c.diaMantencion ? 'bg-sky-100 text-sky-800' : 'bg-slate-200 text-slate-600'}">
+                    ${c.diaMantencion || 'Sin día fijo'}
+                </span>
+                <span class="text-xs font-semibold px-2 py-0.5 rounded-full ${c.quimicosIncluidos ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">
+                    ${c.quimicosIncluidos ? 'Químicos incluidos' : 'Químicos aparte'}
+                </span>
+            </div>
+            <div class="text-xs font-semibold text-slate-800 pt-0.5">
+                ${tieneValorPropio
+                    ? `${formatearCLP(tribCliente.neto)} líq. (${formatearCLP(tribCliente.total)} bruto)`
+                    : 'Tarifa estándar del catálogo'}
+            </div>
+        </div>
+    `;
 
     document.getElementById('perfil-resumen-mensual').innerHTML = `
         <div class="bg-slate-50 p-3 rounded-xl border">
@@ -805,10 +863,8 @@ document.getElementById('form-perfil-cliente-detalle').addEventListener('submit'
         }
     });
 
-    document.getElementById('pcli-valor').value = valorMantencionNeto > 0 ? valorMantencionNeto : '';
-    document.getElementById('pcli-valor-iva').checked = false;
     await recargarDatos();
-    alert('Ficha del cliente actualizada correctamente.');
+    alternarEdicionPerfilCliente(false);
 });
 
 window.enviarCierreMensualWA = () => {

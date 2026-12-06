@@ -196,21 +196,31 @@
             </section>
 
             <section id="vista-perfil-cliente" class="hidden space-y-6">
-                <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-wrap justify-between items-center gap-3">
-                    <div>
-                        <button type="button" onclick="cerrarPerfilCliente()" class="text-xs font-semibold text-sky-600 hover:underline mb-1">← Volver a lista de Clientes</button>
-                        <h2 id="perfil-cli-titulo" class="font-bold text-xl text-slate-900">Perfil del Cliente</h2>
-                        <p id="perfil-cli-subtitulo" class="text-xs text-slate-500 mt-0.5"></p>
+                <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">
+                    <div class="flex flex-wrap justify-between items-start gap-3">
+                        <div>
+                            <button type="button" onclick="cerrarPerfilCliente()" class="text-xs font-semibold text-sky-600 hover:underline mb-1">← Volver a Clientes</button>
+                            <h2 id="perfil-cli-titulo" class="font-bold text-xl text-slate-900">Perfil del Cliente</h2>
+                            <p id="perfil-cli-subtitulo" class="text-xs text-slate-500 mt-0.5"></p>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <button type="button" id="btn-toggle-editar-perfil" onclick="alternarEdicionPerfilCliente()" class="bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 text-xs font-semibold px-3.5 py-2 rounded-lg">
+                                Editar Perfil
+                            </button>
+                            <button type="button" onclick="agendarParaClienteDesdePerfil()" class="bg-sky-600 hover:bg-sky-700 text-white text-xs font-medium px-3.5 py-2 rounded-lg">
+                                + Agendar Visita
+                            </button>
+                        </div>
                     </div>
-                    <div class="flex flex-wrap items-center gap-2">
-                        <button type="button" onclick="agendarParaClienteDesdePerfil()" class="bg-sky-600 hover:bg-sky-700 text-white text-xs font-medium px-3.5 py-2 rounded-lg">
-                            + Agendar Visita
-                        </button>
-                    </div>
+
+                    <div id="perfil-ficha-resumen" class="grid grid-cols-1 md:grid-cols-3 gap-3 pt-3 border-t border-slate-100"></div>
                 </div>
 
-                <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-                    <h3 class="font-bold text-sm text-slate-800 mb-3">Configuración de Ficha, Día Habitual y Plan de Mantención</h3>
+                <div id="panel-editar-perfil-cliente" class="hidden bg-white p-5 rounded-xl border border-sky-200 shadow-sm">
+                    <div class="flex justify-between items-center mb-3">
+                        <h3 class="font-bold text-sm text-slate-900">Editando Datos y Plan del Cliente</h3>
+                        <button type="button" onclick="alternarEdicionPerfilCliente(false)" class="text-xs text-slate-500 hover:text-slate-800 underline">Cancelar</button>
+                    </div>
                     <form id="form-perfil-cliente-detalle" onsubmit="event.preventDefault()" class="grid grid-cols-1 md:grid-cols-4 gap-3 items-center">
                         <input type="text" id="pcli-nombre" placeholder="Nombre o Razón Social" required class="border rounded-lg px-3 py-2 text-sm">
                         <input type="text" id="pcli-rut" placeholder="RUT" required class="border rounded-lg px-3 py-2 text-sm">
@@ -252,9 +262,14 @@
                                 <input type="checkbox" id="pcli-quimicos-incluidos"> Mantención incluye químicos
                             </label>
                         </div>
-                        <button type="submit" class="bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-lg px-4 py-2 text-sm md:col-span-4">
-                            Guardar Cambios del Cliente
-                        </button>
+                        <div class="flex justify-end gap-2 md:col-span-4 pt-1">
+                            <button type="button" onclick="alternarEdicionPerfilCliente(false)" class="px-4 py-2 text-xs text-slate-600 hover:bg-slate-100 rounded-lg font-medium">
+                                Cancelar
+                            </button>
+                            <button type="submit" class="bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-lg px-5 py-2 text-xs">
+                                Guardar Cambios
+                            </button>
+                        </div>
                     </form>
                 </div>
 
@@ -262,16 +277,16 @@
                     <div class="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
                         <div>
                             <h3 class="font-bold text-base text-slate-900">Cómputo Mensual para Cierre y Cobro</h3>
-                            <p class="text-xs text-slate-500">Consolidado de visitas completadas, insumos y saldos del mes seleccionado.</p>
+                            <p class="text-xs text-slate-500">Consolidado de visitas completadas, insumos y saldos del mes.</p>
                         </div>
                         <div class="flex flex-wrap items-center gap-2">
-                            <label class="text-xs font-semibold text-slate-600">Mes de Cierre:</label>
+                            <label class="text-xs font-semibold text-slate-600">Mes:</label>
                             <input type="month" id="perfil-mes-cierre" onchange="renderizarPerfilCliente()" class="border rounded-lg px-3 py-1.5 text-sm">
                             <button type="button" onclick="enviarCierreMensualWA()" class="bg-green-600 hover:bg-green-700 text-white text-xs font-medium px-3.5 py-2 rounded-lg">
-                                Enviar Cobro Mes WA
+                                Enviar Cobro WA
                             </button>
                             <button type="button" onclick="exportarCierreMensualClienteExcel()" class="bg-slate-800 hover:bg-slate-900 text-white text-xs font-medium px-3.5 py-2 rounded-lg">
-                                Excel Cierre Mes
+                                Excel Mes
                             </button>
                         </div>
                     </div>
@@ -281,7 +296,7 @@
 
                 <div class="space-y-3">
                     <div class="flex items-center justify-between">
-                        <h3 class="font-bold text-base text-slate-900">Historial Propio del Cliente (Visitas, Parámetros, Insumos y Cobros)</h3>
+                        <h3 class="font-bold text-base text-slate-900">Historial de Visitas</h3>
                         <span id="perfil-total-visitas-badge" class="text-xs font-semibold bg-slate-200 text-slate-700 px-2.5 py-0.5 rounded-full"></span>
                     </div>
                     <div id="perfil-historial-cliente" class="space-y-3"></div>
