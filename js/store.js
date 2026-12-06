@@ -1,4 +1,4 @@
-import { supabase } from './supabaseClient.js';
+import { supabase, supabaseRegistro } from './supabaseClient.js';
 
 function normalizarRut(rut) {
     return (rut || '').replace(/\./g, '').replace(/\s+/g, '').toUpperCase().trim();
@@ -91,7 +91,7 @@ export async function consultarClientePorRutDB(rutIngresado) {
     if (!rutBuscado) return { ok: false, mensaje: 'Ingresa un RUT válido.' };
 
     const { data: clientesData, error: errCli } = await supabase.from('clientes').select('*');
-    if (errCli) return { ok: false, mensaje: 'Error de conexión al buscar cliente.' };
+    if (errCli) return { ok: false, mensaje: `Error de conexión: ${errCli.message}` };
 
     const cliente = (clientesData || []).find(c => normalizarRut(c.rut) === rutBuscado);
     if (!cliente) return { ok: false, mensaje: 'No encontramos un cliente registrado con ese RUT.' };
@@ -333,19 +333,23 @@ export async function eliminarAgendaDB(id) {
 
 // --- GESTIÓN DE USUARIOS (SOLO ADMIN) ---
 export async function crearUsuarioDB({ nombre, email, telefono, password, rol }) {
-    const { data: { session } } = await supabase.auth.getSession();
-    const res = await fetch(`${supabase.supabaseUrl}/functions/v1/admin-users`, {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            'apikey': supabase.supabaseKey,
-            'Authorization': `Bearer ${session.access_token}`
-        },
-        body: JSON.stringify({ action: 'create', nombre, email, telefono, password, rol })
+    const { data, error } = await supabaseRegistro.auth.signUp({
+        email,
+        password,
+        options: { data: { nombre, telefono, rol } }
     });
-    const result = await res.json();
-    if (!res.ok) throw new Error(result.error || 'Error al crear usuario');
-    return result;
+    if (error) throw new Error(error.message);
+
+    if (data && data.user) {
+        await supabase.from('perfiles').upsert([{
+            id: data.user.id,
+            nombre,
+            email,
+            telefono: telefono || '',
+            rol: rol || 'tecnico'
+        }]);
+    }
+    return data;
 }
 
 export async function actualizarPerfilDB(id, { nombre, telefono, rol }) {
@@ -353,17 +357,5 @@ export async function actualizarPerfilDB(id, { nombre, telefono, rol }) {
 }
 
 export async function eliminarUsuarioDB(userId) {
-    const { data: { session } } = await supabase.auth.getSession();
-    const res = await fetch(`${supabase.supabaseUrl}/functions/v1/admin-users`, {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            'apikey': supabase.supabaseKey,
-            'Authorization': `Bearer ${session.access_token}`
-        },
-        body: JSON.stringify({ action: 'delete', userId })
-    });
-    const result = await res.json();
-    if (!res.ok) throw new Error(result.error || 'Error al eliminar usuario');
-    return result;
+    await supabase.from('perfiles').delete().eq('id', userId);
 }
