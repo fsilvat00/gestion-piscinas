@@ -21,6 +21,7 @@ let usuarioActualEmail = null;
 let perfilActivo = null;
 let esAdmin = false;
 let rutPortalActivo = '';
+let portalDatosActuales = null;
 
 const DIAS_SEMANA_MAP = {
     'Domingo': 0,
@@ -167,6 +168,7 @@ window.alternarModoAcceso = (modo) => {
 
 window.salirPortalCliente = () => {
     rutPortalActivo = '';
+    portalDatosActuales = null;
     document.getElementById('vista-portal-cliente').classList.add('hidden');
     document.getElementById('app-admin-contenedor').classList.remove('hidden');
     document.getElementById('pantalla-login').classList.remove('hidden');
@@ -188,6 +190,7 @@ async function cargarVistaPortalCliente(rut) {
     if (!res || !res.ok) return res;
 
     rutPortalActivo = rut;
+    portalDatosActuales = res;
     const c = res.cliente;
     const visitas = res.visitas || [];
     const mensajes = res.mensajes || [];
@@ -236,8 +239,8 @@ async function cargarVistaPortalCliente(rut) {
 
         <div class="space-y-3">
             <h3 class="font-bold text-slate-800 text-sm">Visitas Programadas, Pagos e Historial Técnico</h3>
-            ${!visitas.length ? '<p class="bg-white p-4 rounded-xl border text-xs text-slate-500">Aún no hay visitas registradas.</p>' : visitas.map(v => `
-                <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-1.5">
+            ${!visitas.length ? '<p class="bg-white p-4 rounded-xl border text-xs text-slate-500">Aún no hay visitas registradas.</p>' : visitas.map((v, idx) => `
+                <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-2">
                     <div class="flex flex-wrap items-center justify-between gap-2">
                         <div class="flex items-center gap-2">
                             <span class="text-xs font-bold px-2 py-0.5 rounded-full ${v.estado === 'Completado' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}">${v.estado}</span>
@@ -256,6 +259,20 @@ async function cargarVistaPortalCliente(rut) {
                             Alcalinidad: <strong>${v.alcalinidad || '-'}</strong> | Carbonatos: <strong>${v.carbonatos || '-'}</strong>
                         </div>
                         <div class="text-xs italic text-slate-500">${v.notas || ''}</div>
+                        <div class="pt-2 border-t flex flex-wrap gap-2">
+                            <button type="button" onclick="accionComprobantePortal(${idx}, 'descargar')"
+                                class="bg-sky-600 hover:bg-sky-700 text-white text-xs px-3 py-1.5 rounded-lg font-medium">
+                                Descargar Comprobante
+                            </button>
+                            <button type="button" onclick="accionComprobantePortal(${idx}, 'imprimir')"
+                                class="bg-slate-700 hover:bg-slate-800 text-white text-xs px-3 py-1.5 rounded-lg font-medium">
+                                Imprimir
+                            </button>
+                            <button type="button" onclick="accionComprobantePortal(${idx}, 'whatsapp')"
+                                class="bg-green-600 hover:bg-green-700 text-white text-xs px-3 py-1.5 rounded-lg font-medium">
+                                Enviar por WhatsApp
+                            </button>
+                        </div>
                     ` : '<div class="text-xs text-slate-500">Visita agendada próxima</div>'}
                 </div>
             `).join('')}
@@ -360,12 +377,42 @@ function normalizarTelefonoChile(telefono) {
     return limpio;
 }
 
-window.generarComprobanteVisita = (id) => {
-    const item = db.agenda.find(a => a.id === id);
-    if (!item) return;
-    const cli = db.clientes.find(c => c.id === item.clienteId) || { nombre: '', direccion: '', quimicosIncluidos: false };
-    const costos = calcularTotalVisita(item);
+function clasificarInsumoParaComprobante(nombreInsumo, cantidad, unidad) {
+    const nombreNorm = (nombreInsumo || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+    const cantTexto = `${cantidad} ${unidad}${Number(cantidad) === 1 ? '' : 's'}`;
 
+    if (nombreNorm.includes('tableta') || nombreNorm.includes('pastilla') || nombreNorm.includes('triple')) {
+        return { campo: 'tabletaCloro', texto: cantTexto };
+    }
+    if (nombreNorm.includes('cloro')) {
+        return { campo: 'cloroGranulado', texto: cantTexto };
+    }
+    if (nombreNorm.includes('ph') || nombreNorm.includes('bicarbonato') || nombreNorm.includes('acido') || nombreNorm.includes('soda')) {
+        return { campo: 'reguladorPh', texto: `${cantTexto} (${nombreInsumo})` };
+    }
+    if (nombreNorm.includes('alguicida') || nombreNorm.includes('algicida')) {
+        return { campo: 'alguicida', texto: cantTexto };
+    }
+    if (nombreNorm.includes('decantador') || nombreNorm.includes('floculante') || nombreNorm.includes('clarificador')) {
+        return { campo: 'decantador', texto: cantTexto };
+    }
+    return { campo: 'otros', texto: `${cantTexto} ${nombreInsumo}` };
+}
+
+function construirCanvasComprobante({
+    clienteNombre,
+    clienteDireccion,
+    fechaISO,
+    servicioNombre,
+    cloroLibre,
+    cloroTotal,
+    ph,
+    insumosDetallados = [],
+    insumosIncluidos = false
+}) {
     const resumenDosis = {
         cloroGranulado: [],
         tabletaCloro: [],
@@ -375,31 +422,15 @@ window.generarComprobanteVisita = (id) => {
         otros: []
     };
 
-    (item.insumosUsados || []).forEach(u => {
-        const q = db.quimicos.find(itemQ => itemQ.id === u.quimicoId);
-        if (!q || Number(u.cantidad) <= 0) return;
-
-        const nombreNorm = q.nombre.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-        const cantTexto = `${u.cantidad} ${q.unidad}${Number(u.cantidad) === 1 ? '' : 's'}`;
-
-        if (nombreNorm.includes('tableta') || nombreNorm.includes('pastilla') || nombreNorm.includes('triple')) {
-            resumenDosis.tabletaCloro.push(cantTexto);
-        } else if (nombreNorm.includes('cloro')) {
-            resumenDosis.cloroGranulado.push(cantTexto);
-        } else if (nombreNorm.includes('ph') || nombreNorm.includes('bicarbonato') || nombreNorm.includes('acido') || nombreNorm.includes('soda')) {
-            resumenDosis.reguladorPh.push(`${cantTexto} (${q.nombre})`);
-        } else if (nombreNorm.includes('alguicida') || nombreNorm.includes('algicida')) {
-            resumenDosis.alguicida.push(cantTexto);
-        } else if (nombreNorm.includes('decantador') || nombreNorm.includes('floculante') || nombreNorm.includes('clarificador')) {
-            resumenDosis.decantador.push(cantTexto);
-        } else {
-            resumenDosis.otros.push(`${cantTexto} ${q.nombre}`);
-        }
+    insumosDetallados.forEach(ins => {
+        if (!ins || Number(ins.cantidad) <= 0) return;
+        const clasif = clasificarInsumoParaComprobante(ins.nombre, ins.cantidad, ins.unidad || 'unidad');
+        resumenDosis[clasif.campo].push(clasif.texto);
     });
 
-    const tieneInsumos = (item.insumosUsados || []).some(u => Number(u.cantidad) > 0);
-    const checkEntregado = tieneInsumos && !costos.insumosIncluidos;
-    const checkCliente = costos.insumosIncluidos || !tieneInsumos;
+    const tieneInsumos = insumosDetallados.some(ins => Number(ins.cantidad) > 0);
+    const checkEntregado = tieneInsumos && !insumosIncluidos;
+    const checkCliente = insumosIncluidos || !tieneInsumos;
 
     const canvas = document.createElement('canvas');
     const escala = 2;
@@ -447,15 +478,13 @@ window.generarComprobanteVisita = (id) => {
         }
     };
 
-    // Título principal
     dibujarTextoSubrayado('COMPROBANTE MANTENCIÓN PISCINA', 280, 30, 'bold 16px Arial, sans-serif');
 
-    // Bloque superior: Cliente, Dirección, Fecha
     ctx.font = '15px Arial, sans-serif';
     const filasCabecera = [
-        { label: 'Cliente', valor: (cli.nombre || '').toUpperCase(), y: 52 },
-        { label: 'Dirección', valor: (cli.direccion || '').toUpperCase(), y: 74 },
-        { label: 'Fecha', valor: formatearFechaComprobante(item.fecha), y: 96 }
+        { label: 'Cliente', valor: (clienteNombre || '').toUpperCase(), y: 52 },
+        { label: 'Dirección', valor: (clienteDireccion || '').toUpperCase(), y: 74 },
+        { label: 'Fecha', valor: formatearFechaComprobante(fechaISO), y: 96 }
     ];
 
     filasCabecera.forEach(f => {
@@ -464,10 +493,8 @@ window.generarComprobanteVisita = (id) => {
         dibujarLineaDato(280, 945, f.y + 2, f.valor, true);
     });
 
-    // Subtítulo sección productos
     dibujarTextoSubrayado('DOSIS SEMANAL PRODUCTOS', 345, 134, 'bold 15px Arial, sans-serif');
 
-    // Casillas Entregado / Cliente
     ctx.font = '15px Arial, sans-serif';
     ctx.fillText('Entregado', 96, 168);
     ctx.fillText('Cliente', 108, 190);
@@ -479,11 +506,10 @@ window.generarComprobanteVisita = (id) => {
     if (checkEntregado) ctx.fillText('X', 314, 168);
     if (checkCliente) ctx.fillText('X', 314, 190);
 
-    // Mediciones químicas derecha
     ctx.font = '15px Arial, sans-serif';
-    const medCloro = item.cloroTotal && item.cloroTotal !== item.cloro
-        ? `L: ${item.cloro || '-'} / T: ${item.cloroTotal}`
-        : (item.cloro || '-');
+    const medCloro = cloroTotal && cloroTotal !== cloroLibre
+        ? `L: ${cloroLibre || '-'} / T: ${cloroTotal}`
+        : (cloroLibre || '-');
 
     ctx.fillText('Med. química Cloro', 440, 168);
     ctx.fillText(':', 642, 168);
@@ -491,9 +517,8 @@ window.generarComprobanteVisita = (id) => {
 
     ctx.fillText('Med. química PH', 448, 190);
     ctx.fillText(':', 642, 190);
-    dibujarLineaDato(660, 945, 192, item.ph || '-', false);
+    dibujarLineaDato(660, 945, 192, ph || '-', false);
 
-    // Grilla inferior de productos (3 filas x 2 columnas)
     const filasProductos = [
         {
             y: 214,
@@ -528,20 +553,189 @@ window.generarComprobanteVisita = (id) => {
         dibujarLineaDato(660, 945, fp.y + 2, fp.derValor, false);
     });
 
-    // Pie sutil con firma AquaGestión
     ctx.font = '11px Arial, sans-serif';
     ctx.fillStyle = '#475569';
-    ctx.fillText(`AquaGestión • Servicio: ${(db.servicios.find(s => s.id === item.servicioId)?.nombre || 'Mantención de Piscina')}`, 48, 290);
+    ctx.fillText(`AquaGestión • Servicio: ${servicioNombre || 'Mantención de Piscina'}`, 48, 290);
 
-    const nombreArchivoCliente = (cli.nombre || 'Cliente')
+    const nombreArchivoCliente = (clienteNombre || 'Cliente')
         .normalize('NFD')
         .replace(/[\u0300-\u036f]/g, '')
         .replace(/[^a-zA-Z0-9]+/g, '_');
 
+    return {
+        canvas,
+        dataUrl: canvas.toDataURL('image/png'),
+        nombreArchivo: `Comprobante_${nombreArchivoCliente}_${fechaISO || 'visita'}.png`
+    };
+}
+
+function imprimirComprobanteDataUrl(dataUrl, titulo = 'Comprobante Mantención Piscina') {
+    const ventana = window.open('', '_blank', 'width=1050,height=480');
+    if (!ventana) {
+        alert('Por favor permite las ventanas emergentes para imprimir el comprobante.');
+        return;
+    }
+    ventana.document.write(`
+        <!DOCTYPE html>
+        <html lang="es">
+        <head>
+            <meta charset="UTF-8">
+            <title>${titulo}</title>
+            <style>
+                @page { size: landscape; margin: 10mm; }
+                body { margin: 0; padding: 16px; display: flex; justify-content: center; align-items: flex-start; background: #fff; }
+                img { max-width: 100%; height: auto; border: 1px solid #e2e8f0; }
+            </style>
+        </head>
+        <body>
+            <img src="${dataUrl}" onload="setTimeout(() => { window.print(); window.close(); }, 150);" />
+        </body>
+        </html>
+    `);
+    ventana.document.close();
+}
+
+async function compartirComprobanteWhatsApp(canvas, nombreArchivo, telefonoDestino, textoFallback) {
+    const telLimpio = normalizarTelefonoChile(telefonoDestino);
+
+    try {
+        const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+        if (blob && navigator.canShare) {
+            const archivo = new File([blob], nombreArchivo, { type: 'image/png' });
+            if (navigator.canShare({ files: [archivo] })) {
+                await navigator.share({
+                    files: [archivo],
+                    title: 'Comprobante Mantención Piscina',
+                    text: textoFallback
+                });
+                return;
+            }
+        }
+    } catch (err) {
+        if (err && err.name === 'AbortError') return;
+    }
+
     const enlace = document.createElement('a');
-    enlace.download = `Comprobante_${nombreArchivoCliente}_${item.fecha || 'visita'}.png`;
+    enlace.download = nombreArchivo;
     enlace.href = canvas.toDataURL('image/png');
     enlace.click();
+
+    if (telLimpio.length >= 11) {
+        window.open(`https://wa.me/${telLimpio}?text=${encodeURIComponent(textoFallback)}`, '_blank');
+    } else {
+        window.open(`https://wa.me/?text=${encodeURIComponent(textoFallback)}`, '_blank');
+    }
+}
+
+function obtenerPayloadComprobanteAdmin(id) {
+    const item = db.agenda.find(a => a.id === id);
+    if (!item) return null;
+    const cli = db.clientes.find(c => c.id === item.clienteId) || { nombre: '', direccion: '', telefono: '' };
+    const srv = db.servicios.find(s => s.id === item.servicioId) || { nombre: 'Mantención de Piscina' };
+    const costos = calcularTotalVisita(item);
+
+    const insumosDetallados = (item.insumosUsados || []).map(u => {
+        const q = db.quimicos.find(itemQ => itemQ.id === u.quimicoId);
+        return q ? { nombre: q.nombre, cantidad: u.cantidad, unidad: q.unidad } : null;
+    }).filter(Boolean);
+
+    const comp = construirCanvasComprobante({
+        clienteNombre: cli.nombre,
+        clienteDireccion: cli.direccion,
+        fechaISO: item.fecha,
+        servicioNombre: srv.nombre,
+        cloroLibre: item.cloro,
+        cloroTotal: item.cloroTotal,
+        ph: item.ph,
+        insumosDetallados,
+        insumosIncluidos: costos.insumosIncluidos
+    });
+
+    const textoWA = `Hola *${cli.nombre}*, te compartimos tu *Comprobante de Mantención de Piscina* del *${formatearFechaComprobante(item.fecha)}*:\n` +
+        `• Cloro: ${item.cloro || '-'} | pH: ${item.ph || '-'}\n` +
+        `• Productos: ${formatearInsumosTexto(item.insumosUsados)}\n` +
+        `(Adjunto comprobante descargado — *AquaGestión*)`;
+
+    return { comp, cli, textoWA };
+}
+
+window.generarComprobanteVisita = (id) => {
+    const datos = obtenerPayloadComprobanteAdmin(id);
+    if (!datos) return;
+    const enlace = document.createElement('a');
+    enlace.download = datos.comp.nombreArchivo;
+    enlace.href = datos.comp.dataUrl;
+    enlace.click();
+};
+
+window.imprimirComprobanteVisita = (id) => {
+    const datos = obtenerPayloadComprobanteAdmin(id);
+    if (!datos) return;
+    imprimirComprobanteDataUrl(datos.comp.dataUrl, datos.comp.nombreArchivo);
+};
+
+window.enviarComprobanteWhatsAppAdmin = async (id) => {
+    const datos = obtenerPayloadComprobanteAdmin(id);
+    if (!datos) return;
+    await compartirComprobanteWhatsApp(
+        datos.comp.canvas,
+        datos.comp.nombreArchivo,
+        datos.cli.telefono,
+        datos.textoWA
+    );
+};
+
+window.accionComprobantePortal = async (indiceVisita, accion) => {
+    if (!portalDatosActuales || !portalDatosActuales.visitas) return;
+    const v = portalDatosActuales.visitas[indiceVisita];
+    const c = portalDatosActuales.cliente || {};
+    const admin = portalDatosActuales.contactoAdmin || {};
+    if (!v) return;
+
+    const insumosDetallados = Array.isArray(v.insumosDetallados)
+        ? v.insumosDetallados
+        : (Array.isArray(v.insumosUsados)
+            ? v.insumosUsados.map(u => {
+                const q = db.quimicos.find(itemQ => itemQ.id === u.quimicoId);
+                return {
+                    nombre: u.nombre || (q ? q.nombre : 'Insumo'),
+                    cantidad: u.cantidad,
+                    unidad: u.unidad || (q ? q.unidad : 'unidad')
+                };
+            })
+            : []);
+
+    const comp = construirCanvasComprobante({
+        clienteNombre: c.nombre,
+        clienteDireccion: c.direccion,
+        fechaISO: v.fecha,
+        servicioNombre: v.servicio,
+        cloroLibre: v.cloro,
+        cloroTotal: v.cloroTotal,
+        ph: v.ph,
+        insumosDetallados,
+        insumosIncluidos: Boolean(v.insumosIncluidos)
+    });
+
+    if (accion === 'descargar') {
+        const enlace = document.createElement('a');
+        enlace.download = comp.nombreArchivo;
+        enlace.href = comp.dataUrl;
+        enlace.click();
+    } else if (accion === 'imprimir') {
+        imprimirComprobanteDataUrl(comp.dataUrl, comp.nombreArchivo);
+    } else if (accion === 'whatsapp') {
+        const textoWA = `Comprobante de Mantención de Piscina — *${c.nombre}* (${formatearFechaComprobante(v.fecha)})\n` +
+            `• Servicio: ${v.servicio}\n` +
+            `• Cloro: ${v.cloro || '-'} | pH: ${v.ph || '-'}\n` +
+            `• Estado pago: ${v.estadoPago || 'Pendiente'}`;
+        await compartirComprobanteWhatsApp(
+            comp.canvas,
+            comp.nombreArchivo,
+            admin.telefono || '',
+            textoWA
+        );
+    }
 };
 
 window.enviarWhatsAppVisita = (id) => {
@@ -688,13 +882,19 @@ function crearTarjetaVisitaHTML(item, mostrarDireccion = false) {
                         <div class="italic text-slate-500 mt-0.5">${item.notas}</div>
                     </div>
                     <button onclick="generarComprobanteVisita('${item.id}')" class="bg-sky-600 hover:bg-sky-700 text-white text-xs px-3 py-2 rounded-lg font-medium">
-                        Comprobante
+                        Comprobante PNG
+                    </button>
+                    <button onclick="imprimirComprobanteVisita('${item.id}')" class="bg-slate-700 hover:bg-slate-800 text-white text-xs px-3 py-2 rounded-lg font-medium">
+                        Imprimir
+                    </button>
+                    <button onclick="enviarComprobanteWhatsAppAdmin('${item.id}')" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs px-3 py-2 rounded-lg font-medium">
+                        Comprobante WA
                     </button>
                     <button onclick="abrirModalVisita('${item.id}')" class="bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs px-3 py-2 rounded-lg font-medium">
-                        Editar Cobro/Insumos
+                        Editar
                     </button>
                     <button onclick="enviarWhatsAppVisita('${item.id}')" class="bg-green-600 hover:bg-green-700 text-white text-xs px-3 py-2 rounded-lg font-medium">
-                        Enviar Reporte WA
+                        Reporte Texto WA
                     </button>
                 `}
             </div>
@@ -1534,8 +1734,10 @@ function renderizarAgendaYHistorial() {
                 <td class="p-3 text-right text-amber-600">${formatearCLP(costos.iva)}</td>
                 <td class="p-3 text-right font-bold">${formatearCLP(costos.total)}</td>
                 <td class="p-3 text-right space-x-2">
-                    <button type="button" onclick="generarComprobanteVisita('${item.id}')" class="text-xs text-emerald-700 hover:underline font-medium">Comprobante</button>
-                    <button type="button" onclick="abrirModalVisita('${item.id}')" class="text-xs text-sky-600 hover:underline font-medium">Editar</button>
+                    <button type="button" onclick="generarComprobanteVisita('${item.id}')" class="text-xs text-sky-600 hover:underline font-medium">PNG</button>
+                    <button type="button" onclick="imprimirComprobanteVisita('${item.id}')" class="text-xs text-slate-700 hover:underline font-medium">Imprimir</button>
+                    <button type="button" onclick="enviarComprobanteWhatsAppAdmin('${item.id}')" class="text-xs text-emerald-700 hover:underline font-medium">WA</button>
+                    <button type="button" onclick="abrirModalVisita('${item.id}')" class="text-xs text-amber-700 hover:underline font-medium">Editar</button>
                 </td>
             </tr>
         `;
