@@ -1,4 +1,4 @@
-import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY } from './supabaseClient.js';
+import { supabase } from './supabaseClient.js';
 
 function normalizarRut(rut) {
     return (rut || '').replace(/\./g, '').replace(/\s+/g, '').toUpperCase().trim();
@@ -334,11 +334,11 @@ export async function eliminarAgendaDB(id) {
 // --- GESTIÓN DE USUARIOS (SOLO ADMIN) ---
 export async function crearUsuarioDB({ nombre, email, telefono, password, rol }) {
     const { data: { session } } = await supabase.auth.getSession();
-    const res = await fetch(`${SUPABASE_URL}/functions/v1/admin-users`, {
+    const res = await fetch(`${supabase.supabaseUrl}/functions/v1/admin-users`, {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
-            'apikey': SUPABASE_ANON_KEY,
+            'apikey': supabase.supabaseKey,
             'Authorization': `Bearer ${session.access_token}`
         },
         body: JSON.stringify({ action: 'create', nombre, email, telefono, password, rol })
@@ -354,11 +354,11 @@ export async function actualizarPerfilDB(id, { nombre, telefono, rol }) {
 
 export async function eliminarUsuarioDB(userId) {
     const { data: { session } } = await supabase.auth.getSession();
-    const res = await fetch(`${SUPABASE_URL}/functions/v1/admin-users`, {
+    const res = await fetch(`${supabase.supabaseUrl}/functions/v1/admin-users`, {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
-            'apikey': SUPABASE_ANON_KEY,
+            'apikey': supabase.supabaseKey,
             'Authorization': `Bearer ${session.access_token}`
         },
         body: JSON.stringify({ action: 'delete', userId })
