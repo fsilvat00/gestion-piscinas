@@ -49,6 +49,12 @@ function obtenerMesActualLocal() {
     return obtenerFechaHoyLocal().slice(0, 7);
 }
 
+function formatearFechaComprobante(fechaISO) {
+    if (!fechaISO || !fechaISO.includes('-')) return fechaISO || '';
+    const [anio, mes, dia] = fechaISO.split('-');
+    return `${dia}/${mes}/${anio}`;
+}
+
 function formatearEncabezadoDiaAgenda(fechaISO) {
     if (!fechaISO || !fechaISO.includes('-')) return fechaISO || 'SIN FECHA';
     const [anio, mes, dia] = fechaISO.split('-').map(Number);
@@ -354,6 +360,190 @@ function normalizarTelefonoChile(telefono) {
     return limpio;
 }
 
+window.generarComprobanteVisita = (id) => {
+    const item = db.agenda.find(a => a.id === id);
+    if (!item) return;
+    const cli = db.clientes.find(c => c.id === item.clienteId) || { nombre: '', direccion: '', quimicosIncluidos: false };
+    const costos = calcularTotalVisita(item);
+
+    const resumenDosis = {
+        cloroGranulado: [],
+        tabletaCloro: [],
+        reguladorPh: [],
+        alguicida: [],
+        decantador: [],
+        otros: []
+    };
+
+    (item.insumosUsados || []).forEach(u => {
+        const q = db.quimicos.find(itemQ => itemQ.id === u.quimicoId);
+        if (!q || Number(u.cantidad) <= 0) return;
+
+        const nombreNorm = q.nombre.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        const cantTexto = `${u.cantidad} ${q.unidad}${Number(u.cantidad) === 1 ? '' : 's'}`;
+
+        if (nombreNorm.includes('tableta') || nombreNorm.includes('pastilla') || nombreNorm.includes('triple')) {
+            resumenDosis.tabletaCloro.push(cantTexto);
+        } else if (nombreNorm.includes('cloro')) {
+            resumenDosis.cloroGranulado.push(cantTexto);
+        } else if (nombreNorm.includes('ph') || nombreNorm.includes('bicarbonato') || nombreNorm.includes('acido') || nombreNorm.includes('soda')) {
+            resumenDosis.reguladorPh.push(`${cantTexto} (${q.nombre})`);
+        } else if (nombreNorm.includes('alguicida') || nombreNorm.includes('algicida')) {
+            resumenDosis.alguicida.push(cantTexto);
+        } else if (nombreNorm.includes('decantador') || nombreNorm.includes('floculante') || nombreNorm.includes('clarificador')) {
+            resumenDosis.decantador.push(cantTexto);
+        } else {
+            resumenDosis.otros.push(`${cantTexto} ${q.nombre}`);
+        }
+    });
+
+    const tieneInsumos = (item.insumosUsados || []).some(u => Number(u.cantidad) > 0);
+    const checkEntregado = tieneInsumos && !costos.insumosIncluidos;
+    const checkCliente = costos.insumosIncluidos || !tieneInsumos;
+
+    const canvas = document.createElement('canvas');
+    const escala = 2;
+    const ancho = 980;
+    const alto = 310;
+    canvas.width = ancho * escala;
+    canvas.height = alto * escala;
+
+    const ctx = canvas.getContext('2d');
+    ctx.scale(escala, escala);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, ancho, alto);
+
+    ctx.fillStyle = '#000000';
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = 1.2;
+
+    const dibujarTextoSubrayado = (texto, x, y, fuente) => {
+        ctx.font = fuente;
+        ctx.fillText(texto, x, y);
+        const anchoTxt = ctx.measureText(texto).width;
+        ctx.beginPath();
+        ctx.moveTo(x, y + 2);
+        ctx.lineTo(x + anchoTxt, y + 2);
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.lineWidth = 1.2;
+    };
+
+    const dibujarLineaDato = (x1, x2, y, valor = '', centrado = false) => {
+        ctx.beginPath();
+        ctx.moveTo(x1, y);
+        ctx.lineTo(x2, y);
+        ctx.stroke();
+
+        if (valor) {
+            ctx.font = '15px Arial, sans-serif';
+            if (centrado) {
+                const w = ctx.measureText(valor).width;
+                ctx.fillText(valor, x1 + Math.max(4, (x2 - x1 - w) / 2), y - 4);
+            } else {
+                ctx.fillText(valor, x1 + 8, y - 4);
+            }
+        }
+    };
+
+    // Título principal
+    dibujarTextoSubrayado('COMPROBANTE MANTENCIÓN PISCINA', 280, 30, 'bold 16px Arial, sans-serif');
+
+    // Bloque superior: Cliente, Dirección, Fecha
+    ctx.font = '15px Arial, sans-serif';
+    const filasCabecera = [
+        { label: 'Cliente', valor: (cli.nombre || '').toUpperCase(), y: 52 },
+        { label: 'Dirección', valor: (cli.direccion || '').toUpperCase(), y: 74 },
+        { label: 'Fecha', valor: formatearFechaComprobante(item.fecha), y: 96 }
+    ];
+
+    filasCabecera.forEach(f => {
+        ctx.fillText(f.label, 86, f.y);
+        ctx.fillText(':', 262, f.y);
+        dibujarLineaDato(280, 945, f.y + 2, f.valor, true);
+    });
+
+    // Subtítulo sección productos
+    dibujarTextoSubrayado('DOSIS SEMANAL PRODUCTOS', 345, 134, 'bold 15px Arial, sans-serif');
+
+    // Casillas Entregado / Cliente
+    ctx.font = '15px Arial, sans-serif';
+    ctx.fillText('Entregado', 96, 168);
+    ctx.fillText('Cliente', 108, 190);
+
+    ctx.strokeRect(302, 152, 34, 22);
+    ctx.strokeRect(302, 174, 34, 22);
+
+    ctx.font = 'bold 15px Arial, sans-serif';
+    if (checkEntregado) ctx.fillText('X', 314, 168);
+    if (checkCliente) ctx.fillText('X', 314, 190);
+
+    // Mediciones químicas derecha
+    ctx.font = '15px Arial, sans-serif';
+    const medCloro = item.cloroTotal && item.cloroTotal !== item.cloro
+        ? `L: ${item.cloro || '-'} / T: ${item.cloroTotal}`
+        : (item.cloro || '-');
+
+    ctx.fillText('Med. química Cloro', 440, 168);
+    ctx.fillText(':', 642, 168);
+    dibujarLineaDato(660, 945, 170, medCloro, false);
+
+    ctx.fillText('Med. química PH', 448, 190);
+    ctx.fillText(':', 642, 190);
+    dibujarLineaDato(660, 945, 192, item.ph || '-', false);
+
+    // Grilla inferior de productos (3 filas x 2 columnas)
+    const filasProductos = [
+        {
+            y: 214,
+            izqLabel: 'Cloro Granulado',
+            izqValor: resumenDosis.cloroGranulado.join(', '),
+            derLabel: 'Tableta cloro',
+            derValor: resumenDosis.tabletaCloro.join(', ')
+        },
+        {
+            y: 236,
+            izqLabel: 'Regulador PH',
+            izqValor: resumenDosis.reguladorPh.join(', '),
+            derLabel: 'Alguicida',
+            derValor: resumenDosis.alguicida.join(', ')
+        },
+        {
+            y: 258,
+            izqLabel: 'Decantador',
+            izqValor: resumenDosis.decantador.join(', '),
+            derLabel: 'Otros',
+            derValor: resumenDosis.otros.join(', ')
+        }
+    ];
+
+    filasProductos.forEach(fp => {
+        ctx.fillText(fp.izqLabel, 48, fp.y);
+        ctx.fillText(':', 262, fp.y);
+        dibujarLineaDato(280, 468, fp.y + 2, fp.izqValor, false);
+
+        ctx.fillText(fp.derLabel, 512, fp.y);
+        ctx.fillText(':', 642, fp.y);
+        dibujarLineaDato(660, 945, fp.y + 2, fp.derValor, false);
+    });
+
+    // Pie sutil con firma AquaGestión
+    ctx.font = '11px Arial, sans-serif';
+    ctx.fillStyle = '#475569';
+    ctx.fillText(`AquaGestión • Servicio: ${(db.servicios.find(s => s.id === item.servicioId)?.nombre || 'Mantención de Piscina')}`, 48, 290);
+
+    const nombreArchivoCliente = (cli.nombre || 'Cliente')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-zA-Z0-9]+/g, '_');
+
+    const enlace = document.createElement('a');
+    enlace.download = `Comprobante_${nombreArchivoCliente}_${item.fecha || 'visita'}.png`;
+    enlace.href = canvas.toDataURL('image/png');
+    enlace.click();
+};
+
 window.enviarWhatsAppVisita = (id) => {
     const item = db.agenda.find(a => a.id === id);
     if (!item) return;
@@ -497,6 +687,9 @@ function crearTarjetaVisitaHTML(item, mostrarDireccion = false) {
                         <div class="text-sky-700 font-medium mt-0.5">${formatearInsumosTexto(item.insumosUsados)}</div>
                         <div class="italic text-slate-500 mt-0.5">${item.notas}</div>
                     </div>
+                    <button onclick="generarComprobanteVisita('${item.id}')" class="bg-sky-600 hover:bg-sky-700 text-white text-xs px-3 py-2 rounded-lg font-medium">
+                        Comprobante
+                    </button>
                     <button onclick="abrirModalVisita('${item.id}')" class="bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs px-3 py-2 rounded-lg font-medium">
                         Editar Cobro/Insumos
                     </button>
@@ -1340,7 +1533,8 @@ function renderizarAgendaYHistorial() {
                 <td class="p-3 text-right">${formatearCLP(costos.neto)}</td>
                 <td class="p-3 text-right text-amber-600">${formatearCLP(costos.iva)}</td>
                 <td class="p-3 text-right font-bold">${formatearCLP(costos.total)}</td>
-                <td class="p-3 text-right">
+                <td class="p-3 text-right space-x-2">
+                    <button type="button" onclick="generarComprobanteVisita('${item.id}')" class="text-xs text-emerald-700 hover:underline font-medium">Comprobante</button>
                     <button type="button" onclick="abrirModalVisita('${item.id}')" class="text-xs text-sky-600 hover:underline font-medium">Editar</button>
                 </td>
             </tr>
