@@ -1445,6 +1445,34 @@ window.alternarMetodoPagoModal = () => {
     selectMetodo.classList.toggle('bg-slate-100', !esPagado);
 };
 
+window.validarStockInsumosModal = () => {
+    let hayExceso = false;
+    document.querySelectorAll('.input-insumo-cant').forEach(input => {
+        const cant = Number(input.value) || 0;
+        const maxDisponible = Number(input.dataset.maxStock) || 0;
+        const alertaEl = input.closest('.fila-insumo-modal')?.querySelector('.alerta-exceso-stock');
+        const excede = cant > maxDisponible;
+
+        input.classList.toggle('border-rose-500', excede);
+        input.classList.toggle('bg-rose-50', excede);
+        input.classList.toggle('text-rose-700', excede);
+        input.classList.toggle('font-bold', excede);
+
+        if (alertaEl) {
+            alertaEl.classList.toggle('hidden', !excede);
+        }
+        if (excede) hayExceso = true;
+    });
+
+    const btnGuardar = document.querySelector('#form-completar-visita button[type="submit"]');
+    if (btnGuardar) {
+        btnGuardar.disabled = hayExceso;
+        btnGuardar.classList.toggle('opacity-50', hayExceso);
+        btnGuardar.classList.toggle('cursor-not-allowed', hayExceso);
+    }
+    return !hayExceso;
+};
+
 window.abrirModalVisita = (id) => {
     visitaActivaId = id;
     const item = db.agenda.find(a => a.id === id);
@@ -1473,26 +1501,44 @@ window.abrirModalVisita = (id) => {
 
     const mapaCantidades = {};
     (item.insumosUsados || []).forEach(u => {
-        mapaCantidades[u.quimicoId] = u.cantidad;
+        mapaCantidades[u.quimicoId] = (mapaCantidades[u.quimicoId] || 0) + Number(u.cantidad);
     });
 
     document.getElementById('modal-lista-insumos').innerHTML = db.quimicos.map(q => {
         const trib = calcularTributario(q.valorNeto, false);
         const cantActual = mapaCantidades[q.id] || 0;
+        const yaDescontado = item.estado === 'Completado' ? cantActual : 0;
+        const maxDisponible = Math.max(0, (Number(q.stockActual) || 0) + yaDescontado);
         const esBajo = Number(q.stockActual) <= Number(q.stockMinimo);
+        const sinStock = maxDisponible <= 0;
+
         return `
-            <div class="flex items-center justify-between gap-2 text-sm border-b pb-2">
-                <div>
-                    <div class="font-medium text-slate-800">${q.nombre}</div>
-                    <div class="text-xs text-slate-500">
-                        ${formatearCLP(trib.neto)} líq. / ${q.unidad} •
-                        <span class="${esBajo ? 'text-rose-600 font-semibold' : 'text-emerald-700'}">Stock: ${q.stockActual}</span>
+            <div class="fila-insumo-modal border-b pb-2 space-y-1">
+                <div class="flex items-center justify-between gap-2 text-sm">
+                    <div>
+                        <div class="font-medium text-slate-800">${q.nombre}</div>
+                        <div class="text-xs text-slate-500">
+                            ${formatearCLP(trib.neto)} líq. / ${q.unidad} •
+                            <span class="${esBajo ? 'text-rose-600 font-semibold' : 'text-emerald-700'}">
+                                Disponible: ${maxDisponible} ${q.unidad}${maxDisponible === 1 ? '' : 's'}
+                            </span>
+                        </div>
                     </div>
+                    <input type="number" min="0" max="${maxDisponible}" step="0.5" value="${cantActual}"
+                        ${sinStock ? 'disabled title="Sin stock disponible en inventario"' : ''}
+                        oninput="validarStockInsumosModal()"
+                        data-quimico-id="${q.id}"
+                        data-quimico-nombre="${q.nombre}"
+                        data-max-stock="${maxDisponible}"
+                        class="input-insumo-cant border rounded-lg w-20 px-2 py-1 text-right ${sinStock ? 'bg-slate-200 text-slate-400 cursor-not-allowed' : ''}">
                 </div>
-                <input type="number" min="0" step="0.5" value="${cantActual}" data-quimico-id="${q.id}" class="input-insumo-cant border rounded-lg w-20 px-2 py-1 text-right">
+                <div class="alerta-exceso-stock hidden text-[11px] font-semibold text-rose-600">
+                    Supera el stock disponible (máx. ${maxDisponible} ${q.unidad}${maxDisponible === 1 ? '' : 's'}).
+                </div>
             </div>
         `;
     }).join('');
+    validarStockInsumosModal();
     document.getElementById('modal-visita').classList.remove('hidden');
 };
 
@@ -1506,6 +1552,11 @@ document.getElementById('form-completar-visita').addEventListener('submit', asyn
     e.preventDefault();
     if (!visitaActivaId) return;
 
+    if (!validarStockInsumosModal()) {
+        alert('No puedes descontar más unidades de las disponibles en inventario.');
+        return;
+    }
+
     const visitaAnterior = db.agenda.find(a => a.id === visitaActivaId);
     const prevMapa = {};
     if (visitaAnterior && visitaAnterior.estado === 'Completado') {
@@ -1516,13 +1567,24 @@ document.getElementById('form-completar-visita').addEventListener('submit', asyn
 
     const insumosUsados = [];
     const nuevoMapa = {};
+    const erroresStock = [];
+
     document.querySelectorAll('.input-insumo-cant').forEach(input => {
-        const cantidad = Number(input.value);
+        const cantidad = Number(input.value) || 0;
+        const maxDisponible = Number(input.dataset.maxStock) || 0;
+        if (cantidad > maxDisponible) {
+            erroresStock.push(`• ${input.dataset.quimicoNombre}: ingresaste ${cantidad}, disponible ${maxDisponible}`);
+        }
         if (cantidad > 0) {
             insumosUsados.push({ quimicoId: input.dataset.quimicoId, cantidad });
             nuevoMapa[input.dataset.quimicoId] = (nuevoMapa[input.dataset.quimicoId] || 0) + cantidad;
         }
     });
+
+    if (erroresStock.length) {
+        alert(`Stock insuficiente en inventario:\n\n${erroresStock.join('\n')}`);
+        return;
+    }
 
     const idsQuimicosAfectados = new Set([...Object.keys(prevMapa), ...Object.keys(nuevoMapa)]);
     for (const qId of idsQuimicosAfectados) {
