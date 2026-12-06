@@ -161,3 +161,9 @@ export async function eliminarUsuarioDB(id) {
     const { error } = await supabase.rpc('eliminar_usuario_admin', { target_user_id: id });
     verificarError(error, 'Eliminar Usuario');
 }
+
+export async function consultarClientePorRutDB(rut) {
+    const { data, error } = await supabase.rpc('consultar_portal_cliente', { rut_buscado: rut });
+    if (error) throw error;
+    return data;
+}

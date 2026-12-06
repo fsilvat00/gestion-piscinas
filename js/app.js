@@ -5,7 +5,8 @@ import {
     crearServicioDB, actualizarServicioDB, eliminarServicioDB,
     crearQuimicoDB, actualizarQuimicoDB, eliminarQuimicoDB,
     crearAgendaDB, completarVisitaDB, eliminarAgendaDB,
-    crearUsuarioDB, actualizarPerfilDB, eliminarUsuarioDB
+    crearUsuarioDB, actualizarPerfilDB, eliminarUsuarioDB,
+    consultarClientePorRutDB
 } from './store.js';
 import { calcularTributario, formatearCLP } from './iva.js';
 
@@ -27,15 +28,22 @@ function obtenerFechaHoyLocal() {
 async function verificarSesion() {
     const { data: { session } } = await supabase.auth.getSession();
     const pantallaLogin = document.getElementById('pantalla-login');
+    const appAdmin = document.getElementById('app-admin-contenedor');
+    const portalCliente = document.getElementById('vista-portal-cliente');
+
     if (session) {
         usuarioActualId = session.user.id;
         usuarioActualEmail = (session.user.email || '').toLowerCase();
         pantallaLogin.classList.add('hidden');
+        portalCliente.classList.add('hidden');
+        appAdmin.classList.remove('hidden');
         await recargarDatos();
     } else {
         usuarioActualId = null;
         usuarioActualEmail = null;
         perfilActivo = null;
+        appAdmin.classList.remove('hidden');
+        portalCliente.classList.add('hidden');
         pantallaLogin.classList.remove('hidden');
     }
 }
@@ -72,6 +80,105 @@ window.cerrarSesion = async () => {
     await supabase.auth.signOut();
     await verificarSesion();
 };
+
+window.alternarModoAcceso = (modo) => {
+    const esCliente = modo === 'cliente';
+    document.getElementById('bloque-acceso-equipo').classList.toggle('hidden', esCliente);
+    document.getElementById('bloque-acceso-cliente').classList.toggle('hidden', !esCliente);
+
+    const tabEquipo = document.getElementById('tab-login-equipo');
+    const tabCliente = document.getElementById('tab-login-cliente');
+    tabEquipo.classList.toggle('bg-sky-600', !esCliente);
+    tabEquipo.classList.toggle('text-white', !esCliente);
+    tabEquipo.classList.toggle('text-slate-600', esCliente);
+
+    tabCliente.classList.toggle('bg-emerald-600', esCliente);
+    tabCliente.classList.toggle('text-white', esCliente);
+    tabCliente.classList.toggle('text-slate-600', !esCliente);
+};
+
+window.salirPortalCliente = () => {
+    document.getElementById('vista-portal-cliente').classList.add('hidden');
+    document.getElementById('app-admin-contenedor').classList.remove('hidden');
+    document.getElementById('pantalla-login').classList.remove('hidden');
+    document.getElementById('portal-rut').value = '';
+};
+
+window.solicitarContactoClienteWA = (nombreCliente, rutCliente, telAdmin) => {
+    const telefono = normalizarTelefonoChile(telAdmin);
+    if (telefono.length < 11) {
+        alert('Aún no hay un teléfono de contacto configurado por el administrador.');
+        return;
+    }
+    const texto = `Hola, soy *${nombreCliente}* (RUT: ${rutCliente}). Revisé mi ficha en AquaGestión y me gustaría solicitar contacto.`;
+    window.open(`https://wa.me/${telefono}?text=${encodeURIComponent(texto)}`, '_blank');
+};
+
+document.getElementById('form-portal-cliente').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById('btn-consultar-rut');
+    const errEl = document.getElementById('portal-error');
+    const rut = document.getElementById('portal-rut').value.trim();
+
+    btn.disabled = true;
+    btn.textContent = 'Buscando...';
+    errEl.classList.add('hidden');
+
+    try {
+        const res = await consultarClientePorRutDB(rut);
+        if (!res || !res.ok) {
+            errEl.textContent = (res && res.mensaje) || 'No se encontraron datos para ese RUT.';
+            errEl.classList.remove('hidden');
+            return;
+        }
+
+        const c = res.cliente;
+        const visitas = res.visitas || [];
+        const admin = res.contactoAdmin || {};
+        const nombreSeguro = (c.nombre || '').replace(/'/g, "\\'");
+
+        document.getElementById('contenido-portal-cliente').innerHTML = `
+            <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-col sm:flex-row justify-between gap-4 items-start sm:items-center">
+                <div>
+                    <h2 class="font-bold text-lg text-slate-900">${c.nombre}</h2>
+                    <p class="text-xs text-slate-500">RUT: ${c.rut} • ${c.direccion}</p>
+                    <p class="text-xs text-sky-700 font-medium mt-1">Piscina: ${c.volumenM3} m³ • ${c.revestimiento} • Filtro ${c.filtro}</p>
+                </div>
+                <button type="button" onclick="solicitarContactoClienteWA('${nombreSeguro}', '${c.rut}', '${admin.telefono || ''}')"
+                    class="bg-green-600 hover:bg-green-700 text-white text-sm font-medium px-4 py-2.5 rounded-lg shrink-0">
+                    Solicitar Contacto por WhatsApp
+                </button>
+            </div>
+
+            <div class="space-y-3">
+                <h3 class="font-bold text-slate-800 text-sm">Visitas Programadas e Historial Técnico</h3>
+                ${!visitas.length ? '<p class="bg-white p-4 rounded-xl border text-xs text-slate-500">Aún no hay visitas registradas.</p>' : visitas.map(v => `
+                    <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-1">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-bold px-2 py-0.5 rounded-full ${v.estado === 'Completado' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}">${v.estado}</span>
+                            <span class="text-xs font-semibold text-slate-600">${v.fecha} • ${v.hora} hrs</span>
+                        </div>
+                        <div class="font-semibold text-sm text-slate-900">${v.servicio}</div>
+                        ${v.estado === 'Completado' ? `
+                            <div class="text-xs text-slate-600">Cloro Libre: <strong>${v.cloro}</strong> | pH: <strong>${v.ph}</strong></div>
+                            <div class="text-xs italic text-slate-500">${v.notas || ''}</div>
+                        ` : '<div class="text-xs text-slate-500">Visita agendada próxima</div>'}
+                    </div>
+                `).join('')}
+            </div>
+        `;
+
+        document.getElementById('pantalla-login').classList.add('hidden');
+        document.getElementById('app-admin-contenedor').classList.add('hidden');
+        document.getElementById('vista-portal-cliente').classList.remove('hidden');
+    } catch (err) {
+        errEl.textContent = 'Error al consultar: ' + err.message;
+        errEl.classList.remove('hidden');
+    } finally {
+        btn.disabled = false;
+        btn.textContent = 'Consultar mis datos';
+    }
+});
 
 async function recargarDatos() {
     db = await obtenerDB();

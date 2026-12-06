@@ -11,249 +11,284 @@
 </head>
 <body class="bg-slate-100 text-slate-800 min-h-screen">
 
-    <div id="pantalla-login" class="fixed inset-0 bg-slate-900 flex items-center justify-center p-4 z-50">
-        <div class="bg-white rounded-2xl max-w-sm w-full p-6 space-y-4 shadow-2xl">
-            <div class="flex items-center gap-2">
-                <span class="bg-sky-600 text-white font-bold px-2.5 py-1 rounded-lg">AG</span>
-                <h2 class="font-bold text-lg text-slate-900">AquaGestión — Acceso</h2>
+    <div id="pantalla-login" class="fixed inset-0 bg-slate-900 flex items-center justify-center p-4 z-50 overflow-y-auto">
+        <div class="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                    <span class="bg-sky-600 text-white font-bold px-2.5 py-1 rounded-lg">AG</span>
+                    <h2 class="font-bold text-lg text-slate-900">AquaGestión</h2>
+                </div>
+                <div class="flex bg-slate-100 p-1 rounded-lg text-xs font-medium">
+                    <button type="button" id="tab-login-equipo" onclick="alternarModoAcceso('equipo')" class="px-2.5 py-1 rounded-md bg-sky-600 text-white">Equipo</button>
+                    <button type="button" id="tab-login-cliente" onclick="alternarModoAcceso('cliente')" class="px-2.5 py-1 rounded-md text-slate-600">Soy Cliente</button>
+                </div>
             </div>
-            <p class="text-xs text-slate-500">Ingresa tus credenciales para acceder al sistema.</p>
-            <form id="form-login" onsubmit="event.preventDefault()" class="space-y-3">
-                <input type="email" id="login-email" placeholder="Correo electrónico" required class="w-full border rounded-lg px-3 py-2 text-sm">
-                <input type="password" id="login-pass" placeholder="Contraseña" required class="w-full border rounded-lg px-3 py-2 text-sm">
-                <p id="login-error" class="text-xs text-red-600 hidden"></p>
-                <button type="submit" class="w-full bg-sky-600 hover:bg-sky-700 text-white font-medium rounded-lg py-2 text-sm">Ingresar</button>
-            </form>
+
+            <div id="bloque-acceso-equipo" class="space-y-3">
+                <p class="text-xs text-slate-500">Ingresa tus credenciales de administrador o técnico.</p>
+                <form id="form-login" onsubmit="event.preventDefault()" class="space-y-3">
+                    <input type="email" id="login-email" placeholder="Correo electrónico" required class="w-full border rounded-lg px-3 py-2 text-sm">
+                    <input type="password" id="login-pass" placeholder="Contraseña" required class="w-full border rounded-lg px-3 py-2 text-sm">
+                    <p id="login-error" class="text-xs text-red-600 hidden"></p>
+                    <button type="submit" class="w-full bg-sky-600 hover:bg-sky-700 text-white font-medium rounded-lg py-2 text-sm">Ingresar</button>
+                </form>
+            </div>
+
+            <div id="bloque-acceso-cliente" class="hidden space-y-3">
+                <p class="text-xs text-slate-500">Ingresa tu RUT para revisar el estado de tu piscina, próximas visitas y solicitar contacto.</p>
+                <form id="form-portal-cliente" onsubmit="event.preventDefault()" class="space-y-3">
+                    <input type="text" id="portal-rut" placeholder="Ej: 12.345.678-9" required class="w-full border rounded-lg px-3 py-2 text-sm">
+                    <p id="portal-error" class="text-xs text-red-600 hidden"></p>
+                    <button type="submit" id="btn-consultar-rut" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-lg py-2 text-sm">Consultar mis datos</button>
+                </form>
+            </div>
         </div>
     </div>
 
-    <header class="bg-white border-b border-slate-200 sticky top-0 z-10">
-        <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-            <button type="button" onclick="cambiarVista('home')" class="flex items-center gap-2 text-left hover:opacity-85 transition-opacity cursor-pointer" title="Ir al Inicio (Citas del día)">
-                <span class="bg-sky-600 text-white font-bold px-2.5 py-1 rounded-lg">AG</span>
-                <h1 class="font-bold text-lg text-slate-900">AquaGestión <span id="badge-rol" class="text-xs font-medium bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full">Piscinas</span></h1>
-            </button>
-            <div class="flex flex-wrap items-center gap-2">
-                <nav class="flex flex-wrap gap-1 bg-slate-100 p-1 rounded-xl">
-                    <button id="nav-home" onclick="cambiarVista('home')" class="px-3 py-1.5 rounded-lg text-sm font-medium bg-sky-600 text-white">Hoy</button>
-                    <button id="nav-agenda" onclick="cambiarVista('agenda')" class="px-3 py-1.5 rounded-lg text-sm font-medium text-slate-600">Calendario</button>
-                    <button id="nav-clientes" onclick="cambiarVista('clientes')" class="px-3 py-1.5 rounded-lg text-sm font-medium text-slate-600">Clientes</button>
-                    <button id="nav-servicios" onclick="cambiarVista('servicios')" class="px-3 py-1.5 rounded-lg text-sm font-medium text-slate-600">Servicios</button>
-                    <button id="nav-quimicos" onclick="cambiarVista('quimicos')" class="px-3 py-1.5 rounded-lg text-sm font-medium text-slate-600">Químicos & Insumos</button>
-                    <button id="nav-historial" onclick="cambiarVista('historial')" class="px-3 py-1.5 rounded-lg text-sm font-medium text-slate-600">Historial & Excel</button>
-                    <button id="nav-usuarios" onclick="cambiarVista('usuarios')" class="hidden px-3 py-1.5 rounded-lg text-sm font-medium text-slate-600">Usuarios</button>
-                </nav>
-                <button onclick="cerrarSesion()" class="px-3 py-1.5 rounded-lg text-sm font-medium bg-red-50 text-red-600 hover:bg-red-100 border border-red-200">
+    <div id="vista-portal-cliente" class="hidden min-h-screen bg-slate-100">
+        <header class="bg-white border-b border-slate-200 sticky top-0 z-10">
+            <div class="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                    <span class="bg-sky-600 text-white font-bold px-2.5 py-1 rounded-lg">AG</span>
+                    <span class="font-bold text-slate-900">Portal Cliente <span class="text-xs font-normal bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded-full">Solo lectura</span></span>
+                </div>
+                <button type="button" onclick="salirPortalCliente()" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700">
                     Salir
                 </button>
             </div>
-        </div>
-    </header>
+        </header>
+        <main id="contenido-portal-cliente" class="max-w-3xl mx-auto px-4 py-6 space-y-5"></main>
+    </div>
 
-    <main class="max-w-6xl mx-auto px-4 py-6">
-
-        <section id="vista-home" class="space-y-6">
-            <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-wrap justify-between items-center gap-4">
-                <div>
-                    <h2 class="font-bold text-lg text-slate-900">Citas del Día</h2>
-                    <p id="subtitulo-hoy" class="text-xs text-slate-500 mt-0.5"></p>
-                </div>
-                <div class="flex items-center gap-3">
-                    <span id="resumen-hoy" class="text-xs font-semibold bg-sky-50 text-sky-700 border border-sky-200 px-3 py-1.5 rounded-lg"></span>
-                    <button onclick="cambiarVista('agenda')" class="bg-sky-600 hover:bg-sky-700 text-white text-sm font-medium px-4 py-2 rounded-lg">
-                        + Agendar Visita
+    <div id="app-admin-contenedor">
+        <header class="bg-white border-b border-slate-200 sticky top-0 z-10">
+            <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                <button type="button" onclick="cambiarVista('home')" class="flex items-center gap-2 text-left hover:opacity-85 transition-opacity cursor-pointer" title="Ir al Inicio (Citas del día)">
+                    <span class="bg-sky-600 text-white font-bold px-2.5 py-1 rounded-lg">AG</span>
+                    <h1 class="font-bold text-lg text-slate-900">AquaGestión <span id="badge-rol" class="text-xs font-medium bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full">Piscinas</span></h1>
+                </button>
+                <div class="flex flex-wrap items-center gap-2">
+                    <nav class="flex flex-wrap gap-1 bg-slate-100 p-1 rounded-xl">
+                        <button id="nav-home" onclick="cambiarVista('home')" class="px-3 py-1.5 rounded-lg text-sm font-medium bg-sky-600 text-white">Hoy</button>
+                        <button id="nav-agenda" onclick="cambiarVista('agenda')" class="px-3 py-1.5 rounded-lg text-sm font-medium text-slate-600">Calendario</button>
+                        <button id="nav-clientes" onclick="cambiarVista('clientes')" class="px-3 py-1.5 rounded-lg text-sm font-medium text-slate-600">Clientes</button>
+                        <button id="nav-servicios" onclick="cambiarVista('servicios')" class="px-3 py-1.5 rounded-lg text-sm font-medium text-slate-600">Servicios</button>
+                        <button id="nav-quimicos" onclick="cambiarVista('quimicos')" class="px-3 py-1.5 rounded-lg text-sm font-medium text-slate-600">Químicos & Insumos</button>
+                        <button id="nav-historial" onclick="cambiarVista('historial')" class="px-3 py-1.5 rounded-lg text-sm font-medium text-slate-600">Historial & Excel</button>
+                        <button id="nav-usuarios" onclick="cambiarVista('usuarios')" class="hidden px-3 py-1.5 rounded-lg text-sm font-medium text-slate-600">Usuarios</button>
+                    </nav>
+                    <button onclick="cerrarSesion()" class="px-3 py-1.5 rounded-lg text-sm font-medium bg-red-50 text-red-600 hover:bg-red-100 border border-red-200">
+                        Salir
                     </button>
                 </div>
             </div>
-            <div id="lista-citas-hoy" class="space-y-3"></div>
-        </section>
+        </header>
 
-        <section id="vista-agenda" class="hidden space-y-6">
-            <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-                <h2 class="font-bold text-slate-800 mb-3">Agendar Nueva Visita</h2>
-                <form id="form-agenda" onsubmit="event.preventDefault()" class="grid grid-cols-1 md:grid-cols-5 gap-3">
-                    <input type="date" id="ag-fecha" required class="border rounded-lg px-3 py-2 text-sm">
-                    <input type="time" id="ag-hora" value="10:00" required class="border rounded-lg px-3 py-2 text-sm">
-                    <select id="ag-cliente" required class="border rounded-lg px-3 py-2 text-sm"></select>
-                    <select id="ag-servicio" required class="border rounded-lg px-3 py-2 text-sm"></select>
-                    <button type="submit" class="bg-sky-600 hover:bg-sky-700 text-white font-medium rounded-lg px-4 py-2 text-sm">Agendar</button>
-                </form>
-            </div>
-            <div id="lista-agenda" class="space-y-3"></div>
-        </section>
+        <main class="max-w-6xl mx-auto px-4 py-6">
 
-        <section id="vista-clientes" class="hidden space-y-6">
-            <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-                <div class="flex justify-between items-center mb-3">
-                    <h2 id="titulo-form-cliente" class="font-bold text-slate-800">Nuevo Cliente y Ficha de Piscina</h2>
-                    <button type="button" id="btn-cancelar-cli" onclick="cancelarEdicionCliente()" class="hidden text-xs text-slate-500 underline">Cancelar edición</button>
+            <section id="vista-home" class="space-y-6">
+                <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-wrap justify-between items-center gap-4">
+                    <div>
+                        <h2 class="font-bold text-lg text-slate-900">Citas del Día</h2>
+                        <p id="subtitulo-hoy" class="text-xs text-slate-500 mt-0.5"></p>
+                    </div>
+                    <div class="flex items-center gap-3">
+                        <span id="resumen-hoy" class="text-xs font-semibold bg-sky-50 text-sky-700 border border-sky-200 px-3 py-1.5 rounded-lg"></span>
+                        <button onclick="cambiarVista('agenda')" class="bg-sky-600 hover:bg-sky-700 text-white text-sm font-medium px-4 py-2 rounded-lg">
+                            + Agendar Visita
+                        </button>
+                    </div>
                 </div>
-                <form id="form-cliente" onsubmit="event.preventDefault()" class="grid grid-cols-1 md:grid-cols-4 gap-3">
-                    <input type="hidden" id="cli-id">
-                    <input type="text" id="cli-nombre" placeholder="Nombre o Razón Social" required class="border rounded-lg px-3 py-2 text-sm">
-                    <input type="text" id="cli-rut" placeholder="RUT (ej. 12.345.678-9)" required class="border rounded-lg px-3 py-2 text-sm">
-                    <select id="cli-doc" class="border rounded-lg px-3 py-2 text-sm">
-                        <option value="Boleta">Boleta Electrónica</option>
-                        <option value="Factura">Factura Electrónica</option>
-                    </select>
-                    <input type="text" id="cli-tel" placeholder="Teléfono (+56 9...)" required class="border rounded-lg px-3 py-2 text-sm">
-                    <input type="text" id="cli-dir" placeholder="Dirección / Comuna" required class="border rounded-lg px-3 py-2 text-sm md:col-span-2">
-                    <input type="number" id="cli-m3" placeholder="Volumen Piscina (m³)" required class="border rounded-lg px-3 py-2 text-sm">
-                    <select id="cli-rev" class="border rounded-lg px-3 py-2 text-sm">
-                        <option value="Fibra de Vidrio">Fibra de Vidrio</option>
-                        <option value="Hormigón Pintado">Hormigón Pintado</option>
-                        <option value="Fulget">Fulget</option>
-                        <option value="Mosaico">Mosaico</option>
-                    </select>
-                    <select id="cli-filtro" class="border rounded-lg px-3 py-2 text-sm">
-                        <option value="Arena">Filtro de Arena</option>
-                        <option value="Cartucho">Filtro de Cartucho</option>
-                        <option value="Diatomeas">Filtro de Diatomeas</option>
-                    </select>
-                    <button type="submit" id="btn-submit-cli" class="bg-sky-600 hover:bg-sky-700 text-white font-medium rounded-lg px-4 py-2 text-sm md:col-span-3">Guardar Cliente</button>
-                </form>
-            </div>
-            <div class="bg-white rounded-xl border border-slate-200 overflow-x-auto">
-                <table class="w-full text-left border-collapse">
-                    <thead class="bg-slate-50 text-xs uppercase text-slate-500 border-b">
-                        <tr>
-                            <th class="p-3">Cliente / RUT</th>
-                            <th class="p-3">Contacto</th>
-                            <th class="p-3">Especificaciones Piscina</th>
-                            <th class="p-3 text-right">Acciones</th>
-                        </tr>
-                    </thead>
-                    <tbody id="tabla-clientes"></tbody>
-                </table>
-            </div>
-        </section>
+                <div id="lista-citas-hoy" class="space-y-3"></div>
+            </section>
 
-        <section id="vista-servicios" class="hidden space-y-6">
-            <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-                <div class="flex justify-between items-center mb-3">
-                    <h2 id="titulo-form-servicio" class="font-bold text-slate-800">Catálogo de Servicios y Cálculo de IVA (19%)</h2>
-                    <button type="button" id="btn-cancelar-srv" onclick="cancelarEdicionServicio()" class="hidden text-xs text-slate-500 underline">Cancelar edición</button>
+            <section id="vista-agenda" class="hidden space-y-6">
+                <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+                    <h2 class="font-bold text-slate-800 mb-3">Agendar Nueva Visita</h2>
+                    <form id="form-agenda" onsubmit="event.preventDefault()" class="grid grid-cols-1 md:grid-cols-5 gap-3">
+                        <input type="date" id="ag-fecha" required class="border rounded-lg px-3 py-2 text-sm">
+                        <input type="time" id="ag-hora" value="10:00" required class="border rounded-lg px-3 py-2 text-sm">
+                        <select id="ag-cliente" required class="border rounded-lg px-3 py-2 text-sm"></select>
+                        <select id="ag-servicio" required class="border rounded-lg px-3 py-2 text-sm"></select>
+                        <button type="submit" class="bg-sky-600 hover:bg-sky-700 text-white font-medium rounded-lg px-4 py-2 text-sm">Agendar</button>
+                    </form>
                 </div>
-                <form id="form-servicio" onsubmit="event.preventDefault()" class="grid grid-cols-1 md:grid-cols-4 gap-3 items-center">
-                    <input type="hidden" id="srv-id">
-                    <input type="text" id="srv-nombre" placeholder="Nombre del servicio" required class="border rounded-lg px-3 py-2 text-sm md:col-span-2">
-                    <input type="number" id="srv-valor" placeholder="Valor en CLP" required class="border rounded-lg px-3 py-2 text-sm">
-                    <label class="flex items-center gap-2 text-sm text-slate-600">
-                        <input type="checkbox" id="srv-incluye-iva"> El monto ya incluye IVA
-                    </label>
-                    <button type="submit" id="btn-submit-srv" class="bg-sky-600 hover:bg-sky-700 text-white font-medium rounded-lg px-4 py-2 text-sm md:col-span-4">Agregar Servicio</button>
-                </form>
-            </div>
-            <div class="bg-white rounded-xl border border-slate-200 overflow-x-auto">
-                <table class="w-full text-left border-collapse">
-                    <thead class="bg-slate-50 text-xs uppercase text-slate-500 border-b">
-                        <tr>
-                            <th class="p-3">Servicio</th>
-                            <th class="p-3 text-right">Valor Neto</th>
-                            <th class="p-3 text-right">IVA (19%)</th>
-                            <th class="p-3 text-right">Total Bruto</th>
-                            <th class="p-3 text-right">Acciones</th>
-                        </tr>
-                    </thead>
-                    <tbody id="tabla-servicios"></tbody>
-                </table>
-            </div>
-        </section>
+                <div id="lista-agenda" class="space-y-3"></div>
+            </section>
 
-        <section id="vista-quimicos" class="hidden space-y-6">
-            <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-                <div class="flex justify-between items-center mb-3">
-                    <h2 id="titulo-form-quimico" class="font-bold text-slate-800">Agregar Químico o Insumo</h2>
-                    <button type="button" id="btn-cancelar-quim" onclick="cancelarEdicionQuimico()" class="hidden text-xs text-slate-500 underline">Cancelar edición</button>
+            <section id="vista-clientes" class="hidden space-y-6">
+                <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+                    <div class="flex justify-between items-center mb-3">
+                        <h2 id="titulo-form-cliente" class="font-bold text-slate-800">Nuevo Cliente y Ficha de Piscina</h2>
+                        <button type="button" id="btn-cancelar-cli" onclick="cancelarEdicionCliente()" class="hidden text-xs text-slate-500 underline">Cancelar edición</button>
+                    </div>
+                    <form id="form-cliente" onsubmit="event.preventDefault()" class="grid grid-cols-1 md:grid-cols-4 gap-3">
+                        <input type="hidden" id="cli-id">
+                        <input type="text" id="cli-nombre" placeholder="Nombre o Razón Social" required class="border rounded-lg px-3 py-2 text-sm">
+                        <input type="text" id="cli-rut" placeholder="RUT (ej. 12.345.678-9)" required class="border rounded-lg px-3 py-2 text-sm">
+                        <select id="cli-doc" class="border rounded-lg px-3 py-2 text-sm">
+                            <option value="Boleta">Boleta Electrónica</option>
+                            <option value="Factura">Factura Electrónica</option>
+                        </select>
+                        <input type="text" id="cli-tel" placeholder="Teléfono (+56 9...)" required class="border rounded-lg px-3 py-2 text-sm">
+                        <input type="text" id="cli-dir" placeholder="Dirección / Comuna" required class="border rounded-lg px-3 py-2 text-sm md:col-span-2">
+                        <input type="number" id="cli-m3" placeholder="Volumen Piscina (m³)" required class="border rounded-lg px-3 py-2 text-sm">
+                        <select id="cli-rev" class="border rounded-lg px-3 py-2 text-sm">
+                            <option value="Fibra de Vidrio">Fibra de Vidrio</option>
+                            <option value="Hormigón Pintado">Hormigón Pintado</option>
+                            <option value="Fulget">Fulget</option>
+                            <option value="Mosaico">Mosaico</option>
+                        </select>
+                        <select id="cli-filtro" class="border rounded-lg px-3 py-2 text-sm">
+                            <option value="Arena">Filtro de Arena</option>
+                            <option value="Cartucho">Filtro de Cartucho</option>
+                            <option value="Diatomeas">Filtro de Diatomeas</option>
+                        </select>
+                        <button type="submit" id="btn-submit-cli" class="bg-sky-600 hover:bg-sky-700 text-white font-medium rounded-lg px-4 py-2 text-sm md:col-span-3">Guardar Cliente</button>
+                    </form>
                 </div>
-                <form id="form-quimico" onsubmit="event.preventDefault()" class="grid grid-cols-1 md:grid-cols-5 gap-3 items-center">
-                    <input type="hidden" id="quim-id">
-                    <input type="text" id="quim-nombre" placeholder="Nombre (ej. Cloro Triple Acción)" required class="border rounded-lg px-3 py-2 text-sm md:col-span-2">
-                    <select id="quim-unidad" class="border rounded-lg px-3 py-2 text-sm">
-                        <option value="Tableta">Por Tableta</option>
-                        <option value="Kg">Por Kilogramo (Kg)</option>
-                        <option value="Litro">Por Litro (L)</option>
-                        <option value="Unidad">Por Unidad</option>
-                    </select>
-                    <input type="number" id="quim-valor" placeholder="Precio CLP" required class="border rounded-lg px-3 py-2 text-sm">
-                    <label class="flex items-center gap-2 text-sm text-slate-600">
-                        <input type="checkbox" id="quim-incluye-iva"> Incluye IVA
-                    </label>
-                    <button type="submit" id="btn-submit-quim" class="bg-sky-600 hover:bg-sky-700 text-white font-medium rounded-lg px-4 py-2 text-sm md:col-span-5">Guardar Insumo</button>
-                </form>
-            </div>
-            <div class="bg-white rounded-xl border border-slate-200 overflow-x-auto">
-                <table class="w-full text-left border-collapse">
-                    <thead class="bg-slate-50 text-xs uppercase text-slate-500 border-b">
-                        <tr>
-                            <th class="p-3">Químico / Insumo</th>
-                            <th class="p-3">Unidad</th>
-                            <th class="p-3 text-right">Valor Neto</th>
-                            <th class="p-3 text-right">IVA (19%)</th>
-                            <th class="p-3 text-right">Total Bruto</th>
-                            <th class="p-3 text-right">Acciones</th>
-                        </tr>
-                    </thead>
-                    <tbody id="tabla-quimicos"></tbody>
-                </table>
-            </div>
-        </section>
-
-        <section id="vista-historial" class="hidden space-y-6">
-            <div id="resumen-tributario" class="bg-white p-4 rounded-xl border border-slate-200 flex flex-wrap justify-between items-center gap-4 text-sm"></div>
-            <div class="bg-white rounded-xl border border-slate-200 overflow-x-auto">
-                <table class="w-full text-left border-collapse">
-                    <thead class="bg-slate-50 text-xs uppercase text-slate-500 border-b">
-                        <tr>
-                            <th class="p-3">Fecha</th>
-                            <th class="p-3">Cliente</th>
-                            <th class="p-3">Detalle, Insumos y Bitácora</th>
-                            <th class="p-3 text-right">Neto</th>
-                            <th class="p-3 text-right">IVA</th>
-                            <th class="p-3 text-right">Total</th>
-                        </tr>
-                    </thead>
-                    <tbody id="tabla-historial"></tbody>
-                </table>
-            </div>
-        </section>
-
-        <section id="vista-usuarios" class="hidden space-y-6">
-            <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-                <div class="flex justify-between items-center mb-3">
-                    <h2 id="titulo-form-usuario" class="font-bold text-slate-800">Crear Cuenta de Usuario / Técnico</h2>
-                    <button type="button" id="btn-cancelar-usr" onclick="cancelarEdicionUsuario()" class="hidden text-xs text-slate-500 underline">Cancelar edición</button>
+                <div class="bg-white rounded-xl border border-slate-200 overflow-x-auto">
+                    <table class="w-full text-left border-collapse">
+                        <thead class="bg-slate-50 text-xs uppercase text-slate-500 border-b">
+                            <tr>
+                                <th class="p-3">Cliente / RUT</th>
+                                <th class="p-3">Contacto</th>
+                                <th class="p-3">Especificaciones Piscina</th>
+                                <th class="p-3 text-right">Acciones</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tabla-clientes"></tbody>
+                    </table>
                 </div>
-                <form id="form-usuario" onsubmit="event.preventDefault()" class="grid grid-cols-1 md:grid-cols-5 gap-3">
-                    <input type="hidden" id="usr-id">
-                    <input type="text" id="usr-nombre" placeholder="Nombre completo" required class="border rounded-lg px-3 py-2 text-sm">
-                    <input type="email" id="usr-email" placeholder="Correo electrónico" required class="border rounded-lg px-3 py-2 text-sm">
-                    <input type="text" id="usr-tel" placeholder="Teléfono WhatsApp (+56 9...)" required class="border rounded-lg px-3 py-2 text-sm">
-                    <input type="password" id="usr-pass" placeholder="Contraseña (mín. 6 caracteres)" required class="border rounded-lg px-3 py-2 text-sm">
-                    <select id="usr-rol" class="border rounded-lg px-3 py-2 text-sm">
-                        <option value="tecnico">Técnico en Terreno</option>
-                        <option value="admin">Administrador</option>
-                    </select>
-                    <button type="submit" id="btn-submit-usr" class="bg-sky-600 hover:bg-sky-700 text-white font-medium rounded-lg px-4 py-2 text-sm md:col-span-5">Crear Usuario</button>
-                </form>
-            </div>
-            <div class="bg-white rounded-xl border border-slate-200 overflow-x-auto">
-                <table class="w-full text-left border-collapse">
-                    <thead class="bg-slate-50 text-xs uppercase text-slate-500 border-b">
-                        <tr>
-                            <th class="p-3">Nombre</th>
-                            <th class="p-3">Correo</th>
-                            <th class="p-3">Teléfono WhatsApp</th>
-                            <th class="p-3">Rol</th>
-                            <th class="p-3 text-right">Acciones</th>
-                        </tr>
-                    </thead>
-                    <tbody id="tabla-usuarios"></tbody>
-                </table>
-            </div>
-        </section>
+            </section>
 
-    </main>
+            <section id="vista-servicios" class="hidden space-y-6">
+                <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+                    <div class="flex justify-between items-center mb-3">
+                        <h2 id="titulo-form-servicio" class="font-bold text-slate-800">Catálogo de Servicios y Cálculo de IVA (19%)</h2>
+                        <button type="button" id="btn-cancelar-srv" onclick="cancelarEdicionServicio()" class="hidden text-xs text-slate-500 underline">Cancelar edición</button>
+                    </div>
+                    <form id="form-servicio" onsubmit="event.preventDefault()" class="grid grid-cols-1 md:grid-cols-4 gap-3 items-center">
+                        <input type="hidden" id="srv-id">
+                        <input type="text" id="srv-nombre" placeholder="Nombre del servicio" required class="border rounded-lg px-3 py-2 text-sm md:col-span-2">
+                        <input type="number" id="srv-valor" placeholder="Valor en CLP" required class="border rounded-lg px-3 py-2 text-sm">
+                        <label class="flex items-center gap-2 text-sm text-slate-600">
+                            <input type="checkbox" id="srv-incluye-iva"> El monto ya incluye IVA
+                        </label>
+                        <button type="submit" id="btn-submit-srv" class="bg-sky-600 hover:bg-sky-700 text-white font-medium rounded-lg px-4 py-2 text-sm md:col-span-4">Agregar Servicio</button>
+                    </form>
+                </div>
+                <div class="bg-white rounded-xl border border-slate-200 overflow-x-auto">
+                    <table class="w-full text-left border-collapse">
+                        <thead class="bg-slate-50 text-xs uppercase text-slate-500 border-b">
+                            <tr>
+                                <th class="p-3">Servicio</th>
+                                <th class="p-3 text-right">Valor Neto</th>
+                                <th class="p-3 text-right">IVA (19%)</th>
+                                <th class="p-3 text-right">Total Bruto</th>
+                                <th class="p-3 text-right">Acciones</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tabla-servicios"></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section id="vista-quimicos" class="hidden space-y-6">
+                <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+                    <div class="flex justify-between items-center mb-3">
+                        <h2 id="titulo-form-quimico" class="font-bold text-slate-800">Agregar Químico o Insumo</h2>
+                        <button type="button" id="btn-cancelar-quim" onclick="cancelarEdicionQuimico()" class="hidden text-xs text-slate-500 underline">Cancelar edición</button>
+                    </div>
+                    <form id="form-quimico" onsubmit="event.preventDefault()" class="grid grid-cols-1 md:grid-cols-5 gap-3 items-center">
+                        <input type="hidden" id="quim-id">
+                        <input type="text" id="quim-nombre" placeholder="Nombre (ej. Cloro Triple Acción)" required class="border rounded-lg px-3 py-2 text-sm md:col-span-2">
+                        <select id="quim-unidad" class="border rounded-lg px-3 py-2 text-sm">
+                            <option value="Tableta">Por Tableta</option>
+                            <option value="Kg">Por Kilogramo (Kg)</option>
+                            <option value="Litro">Por Litro (L)</option>
+                            <option value="Unidad">Por Unidad</option>
+                        </select>
+                        <input type="number" id="quim-valor" placeholder="Precio CLP" required class="border rounded-lg px-3 py-2 text-sm">
+                        <label class="flex items-center gap-2 text-sm text-slate-600">
+                            <input type="checkbox" id="quim-incluye-iva"> Incluye IVA
+                        </label>
+                        <button type="submit" id="btn-submit-quim" class="bg-sky-600 hover:bg-sky-700 text-white font-medium rounded-lg px-4 py-2 text-sm md:col-span-5">Guardar Insumo</button>
+                    </form>
+                </div>
+                <div class="bg-white rounded-xl border border-slate-200 overflow-x-auto">
+                    <table class="w-full text-left border-collapse">
+                        <thead class="bg-slate-50 text-xs uppercase text-slate-500 border-b">
+                            <tr>
+                                <th class="p-3">Químico / Insumo</th>
+                                <th class="p-3">Unidad</th>
+                                <th class="p-3 text-right">Valor Neto</th>
+                                <th class="p-3 text-right">IVA (19%)</th>
+                                <th class="p-3 text-right">Total Bruto</th>
+                                <th class="p-3 text-right">Acciones</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tabla-quimicos"></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section id="vista-historial" class="hidden space-y-6">
+                <div id="resumen-tributario" class="bg-white p-4 rounded-xl border border-slate-200 flex flex-wrap justify-between items-center gap-4 text-sm"></div>
+                <div class="bg-white rounded-xl border border-slate-200 overflow-x-auto">
+                    <table class="w-full text-left border-collapse">
+                        <thead class="bg-slate-50 text-xs uppercase text-slate-500 border-b">
+                            <tr>
+                                <th class="p-3">Fecha</th>
+                                <th class="p-3">Cliente</th>
+                                <th class="p-3">Detalle, Insumos y Bitácora</th>
+                                <th class="p-3 text-right">Neto</th>
+                                <th class="p-3 text-right">IVA</th>
+                                <th class="p-3 text-right">Total</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tabla-historial"></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section id="vista-usuarios" class="hidden space-y-6">
+                <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+                    <div class="flex justify-between items-center mb-3">
+                        <h2 id="titulo-form-usuario" class="font-bold text-slate-800">Crear Cuenta de Usuario / Técnico</h2>
+                        <button type="button" id="btn-cancelar-usr" onclick="cancelarEdicionUsuario()" class="hidden text-xs text-slate-500 underline">Cancelar edición</button>
+                    </div>
+                    <form id="form-usuario" onsubmit="event.preventDefault()" class="grid grid-cols-1 md:grid-cols-5 gap-3">
+                        <input type="hidden" id="usr-id">
+                        <input type="text" id="usr-nombre" placeholder="Nombre completo" required class="border rounded-lg px-3 py-2 text-sm">
+                        <input type="email" id="usr-email" placeholder="Correo electrónico" required class="border rounded-lg px-3 py-2 text-sm">
+                        <input type="text" id="usr-tel" placeholder="Teléfono WhatsApp (+56 9...)" required class="border rounded-lg px-3 py-2 text-sm">
+                        <input type="password" id="usr-pass" placeholder="Contraseña (mín. 6 caracteres)" required class="border rounded-lg px-3 py-2 text-sm">
+                        <select id="usr-rol" class="border rounded-lg px-3 py-2 text-sm">
+                            <option value="tecnico">Técnico en Terreno</option>
+                            <option value="admin">Administrador</option>
+                        </select>
+                        <button type="submit" id="btn-submit-usr" class="bg-sky-600 hover:bg-sky-700 text-white font-medium rounded-lg px-4 py-2 text-sm md:col-span-5">Crear Usuario</button>
+                    </form>
+                </div>
+                <div class="bg-white rounded-xl border border-slate-200 overflow-x-auto">
+                    <table class="w-full text-left border-collapse">
+                        <thead class="bg-slate-50 text-xs uppercase text-slate-500 border-b">
+                            <tr>
+                                <th class="p-3">Nombre</th>
+                                <th class="p-3">Correo</th>
+                                <th class="p-3">Teléfono WhatsApp</th>
+                                <th class="p-3">Rol</th>
+                                <th class="p-3 text-right">Acciones</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tabla-usuarios"></tbody>
+                    </table>
+                </div>
+            </section>
+
+        </main>
+    </div>
 
     <div id="modal-visita" class="hidden fixed inset-0 bg-slate-900/50 flex items-center justify-center p-4 z-50">
         <div class="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl">
