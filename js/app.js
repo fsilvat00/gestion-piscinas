@@ -1,4 +1,4 @@
-import { supabase } from './supabaseClient.js';
+import { supabase } from './supabaseClient.js?v=20261206';
 import {
     obtenerDB,
     crearClienteDB, actualizarClienteDB, eliminarClienteDB,
@@ -8,8 +8,8 @@ import {
     crearUsuarioDB, actualizarPerfilDB, eliminarUsuarioDB,
     consultarClientePorRutDB, enviarMensajePortalClienteDB,
     marcarMensajeAtendidoDB, eliminarMensajeClienteDB
-} from './store.js';
-import { calcularTributario, formatearCLP } from './iva.js';
+} from './store.js?v=20261206';
+import { calcularTributario, formatearCLP } from './iva.js?v=20261206';import { calcularTributario, formatearCLP } from './iva.js';
 
 let db = { clientes: [], servicios: [], quimicos: [], agenda: [], perfiles: [], mensajesClientes: [] };
 let visitaActivaId = null;
