@@ -25,18 +25,20 @@ export async function obtenerDB() {
             tipoDocumento: c.tipo_documento,
             telefono: c.telefono,
             direccion: c.direccion,
+            diaMantencion: c.dia_mantencion || '',
+            valorMantencionNeto: Number(c.valor_mantencion_neto) || 0,
             piscina: { volumenM3: c.volumen_m3, revestimiento: c.revestimiento, filtro: c.filtro }
         })),
         servicios: (resServicios.data || []).map(s => ({
             id: s.id,
             nombre: s.nombre,
-            valorNeto: s.valor_neto
+            valorNeto: Number(s.valor_neto) || 0
         })),
         quimicos: (resQuimicos.data || []).map(q => ({
             id: q.id,
             nombre: q.nombre,
             unidad: q.unidad,
-            valorNeto: q.valor_neto
+            valorNeto: Number(q.valor_neto) || 0
         })),
         agenda: (resAgenda.data || []).map(a => ({
             id: a.id,
@@ -44,6 +46,9 @@ export async function obtenerDB() {
             hora: a.hora,
             clienteId: a.cliente_id,
             servicioId: a.servicio_id,
+            valorServicioNeto: a.valor_servicio_neto !== null && a.valor_servicio_neto !== undefined
+                ? Number(a.valor_servicio_neto)
+                : null,
             estado: a.estado,
             estadoPago: a.estado_pago || 'Pendiente',
             metodoPago: a.metodo_pago || '',
@@ -70,6 +75,8 @@ export async function crearClienteDB(c) {
         tipo_documento: c.tipoDocumento,
         telefono: c.telefono,
         direccion: c.direccion,
+        dia_mantencion: c.diaMantencion || '',
+        valor_mantencion_neto: Number(c.valorMantencionNeto) || 0,
         volumen_m3: c.piscina.volumenM3,
         revestimiento: c.piscina.revestimiento,
         filtro: c.piscina.filtro
@@ -84,6 +91,8 @@ export async function actualizarClienteDB(id, c) {
         tipo_documento: c.tipoDocumento,
         telefono: c.telefono,
         direccion: c.direccion,
+        dia_mantencion: c.diaMantencion || '',
+        valor_mantencion_neto: Number(c.valorMantencionNeto) || 0,
         volumen_m3: c.piscina.volumenM3,
         revestimiento: c.piscina.revestimiento,
         filtro: c.piscina.filtro
@@ -142,6 +151,7 @@ export async function crearAgendaDB(a) {
 export async function completarVisitaDB(id, datos) {
     const { error } = await supabase.from('agenda').update({
         estado: 'Completado',
+        valor_servicio_neto: Number(datos.valorServicioNeto) || 0,
         cloro: datos.cloro,
         ph: datos.ph,
         insumos_usados: datos.insumosUsados,
@@ -149,7 +159,7 @@ export async function completarVisitaDB(id, datos) {
         estado_pago: datos.estadoPago,
         metodo_pago: datos.metodoPago
     }).eq('id', id);
-    verificarError(error, 'Completar Visita');
+    verificarError(error, 'Guardar Visita y Cobros');
 }
 
 export async function actualizarPagoVisitaDB(id, estadoPago, metodoPago) {

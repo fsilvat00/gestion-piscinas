@@ -14,6 +14,7 @@ import { calcularTributario, formatearCLP } from './iva.js';
 let db = { clientes: [], servicios: [], quimicos: [], agenda: [], perfiles: [], mensajesClientes: [] };
 let visitaActivaId = null;
 let volumenPiscinaActiva = 0;
+let clientePerfilActivoId = null;
 let usuarioActualId = null;
 let usuarioActualEmail = null;
 let perfilActivo = null;
@@ -41,6 +42,10 @@ function formatearFechaLocal(dateObj) {
 
 function obtenerFechaHoyLocal() {
     return formatearFechaLocal(new Date());
+}
+
+function obtenerMesActualLocal() {
+    return obtenerFechaHoyLocal().slice(0, 7);
 }
 
 function formatearEncabezadoDiaAgenda(fechaISO) {
@@ -309,16 +314,21 @@ async function recargarDatos() {
     renderizarTodo();
 }
 
-const secciones = ['home', 'agenda', 'clientes', 'servicios', 'quimicos', 'historial', 'usuarios'];
+const secciones = ['home', 'agenda', 'clientes', 'perfil-cliente', 'servicios', 'quimicos', 'historial', 'usuarios'];
 
 window.cambiarVista = (vista) => {
+    if (vista !== 'perfil-cliente') {
+        clientePerfilActivoId = null;
+    }
+    const navActivo = vista === 'perfil-cliente' ? 'clientes' : vista;
     secciones.forEach(s => {
-        document.getElementById(`vista-${s}`).classList.toggle('hidden', s !== vista);
+        const secEl = document.getElementById(`vista-${s}`);
+        if (secEl) secEl.classList.toggle('hidden', s !== vista);
         const btn = document.getElementById(`nav-${s}`);
         if (btn) {
-            btn.classList.toggle('bg-sky-600', s === vista);
-            btn.classList.toggle('text-white', s === vista);
-            btn.classList.toggle('text-slate-600', s !== vista);
+            btn.classList.toggle('bg-sky-600', s === navActivo);
+            btn.classList.toggle('text-white', s === navActivo);
+            btn.classList.toggle('text-slate-600', s !== navActivo);
         }
     });
     renderizarTodo();
@@ -380,8 +390,11 @@ window.enviarWhatsAppVisita = (id) => {
 function calcularTotalVisita(item) {
     const cli = db.clientes.find(c => c.id === item.clienteId);
     const srv = db.servicios.find(s => s.id === item.servicioId) || { valorNeto: 0 };
+    const tieneCobroGuardado = item.valorServicioNeto !== null && item.valorServicioNeto !== undefined;
     const tieneTarifaCliente = cli && Number(cli.valorMantencionNeto) > 0;
-    const netoServicio = tieneTarifaCliente ? Number(cli.valorMantencionNeto) : Number(srv.valorNeto);
+    const netoServicio = tieneCobroGuardado
+        ? Number(item.valorServicioNeto)
+        : (tieneTarifaCliente ? Number(cli.valorMantencionNeto) : Number(srv.valorNeto));
 
     const netoInsumos = (item.insumosUsados || []).reduce((acc, u) => {
         const q = db.quimicos.find(itemQ => itemQ.id === u.quimicoId);
@@ -389,7 +402,7 @@ function calcularTotalVisita(item) {
     }, 0);
     return {
         netoServicio,
-        esTarifaPersonalizada: Boolean(tieneTarifaCliente),
+        esTarifaPersonalizada: Boolean(tieneCobroGuardado || tieneTarifaCliente),
         netoInsumos,
         ...calcularTributario(netoServicio + netoInsumos, false)
     };
@@ -428,12 +441,15 @@ function crearTarjetaVisitaHTML(item, mostrarDireccion = false) {
                             ${esPagado ? `Pagado${item.metodoPago ? ` (${item.metodoPago})` : ''}` : 'Pago Pendiente'}
                         </button>
                     ` : ''}
-                    <span class="text-sm font-semibold text-slate-700">${item.hora} hrs</span>
+                    <span class="text-sm font-semibold text-slate-700">${item.fecha} • ${item.hora} hrs</span>
                 </div>
-                <h4 class="font-bold text-slate-900 mt-1">${cli.nombre}</h4>
+                <div class="flex items-center gap-2 mt-1">
+                    <h4 class="font-bold text-slate-900">${cli.nombre}</h4>
+                    ${cli.id ? `<button type="button" onclick="abrirPerfilCliente('${cli.id}')" class="text-xs text-sky-600 hover:underline font-medium">Ver ficha</button>` : ''}
+                </div>
                 <p class="text-sm text-slate-600">${srv.nombre}${mostrarDireccion && cli.direccion ? ` — <span class="text-slate-500">${cli.direccion}</span>` : ''}</p>
                 <p class="text-xs text-slate-500 mt-1">
-                    Servicio${costos.esTarifaPersonalizada ? ' (tarifa cliente)' : ''}: ${formatearCLP(costos.netoServicio)} + Insumos: ${formatearCLP(costos.netoInsumos)} | 
+                    Servicio${costos.esTarifaPersonalizada ? ' (personalizado)' : ''}: ${formatearCLP(costos.netoServicio)} + Insumos: ${formatearCLP(costos.netoInsumos)} | 
                     Ret. 15,4%: ${formatearCLP(costos.iva)} | <strong>Bruto: ${formatearCLP(costos.total)}</strong> (${cli.tipoDocumento})
                 </p>
             </div>
@@ -454,6 +470,9 @@ function crearTarjetaVisitaHTML(item, mostrarDireccion = false) {
                         <div class="text-sky-700 font-medium mt-0.5">${formatearInsumosTexto(item.insumosUsados)}</div>
                         <div class="italic text-slate-500 mt-0.5">${item.notas}</div>
                     </div>
+                    <button onclick="abrirModalVisita('${item.id}')" class="bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs px-3 py-2 rounded-lg font-medium">
+                        Editar Cobro/Insumos
+                    </button>
                     <button onclick="enviarWhatsAppVisita('${item.id}')" class="bg-green-600 hover:bg-green-700 text-white text-xs px-3 py-2 rounded-lg font-medium">
                         Enviar Reporte WA
                     </button>
@@ -560,7 +579,12 @@ function renderizarClientes() {
         const tribCliente = tieneValorPropio ? calcularTributario(c.valorMantencionNeto, false) : null;
         return `
             <tr class="border-b hover:bg-slate-50">
-                <td class="p-3 font-medium text-slate-800">${c.nombre}<br><span class="text-xs text-slate-500">${c.rut} • ${c.tipoDocumento}</span></td>
+                <td class="p-3 font-medium text-slate-800">
+                    <button type="button" onclick="abrirPerfilCliente('${c.id}')" class="text-left font-bold text-slate-900 hover:text-sky-600 hover:underline">
+                        ${c.nombre}
+                    </button>
+                    <br><span class="text-xs text-slate-500">${c.rut} • ${c.tipoDocumento}</span>
+                </td>
                 <td class="p-3 text-sm text-slate-600">${c.direccion}<br><span class="text-xs text-sky-600">${c.telefono}</span></td>
                 <td class="p-3 text-sm text-slate-600">${c.piscina.volumenM3} m³ • ${c.piscina.revestimiento} (${c.piscina.filtro})</td>
                 <td class="p-3 text-xs">
@@ -576,7 +600,8 @@ function renderizarClientes() {
                     </div>
                 </td>
                 <td class="p-3 text-right space-x-2">
-                    <button onclick="editarCliente('${c.id}')" class="text-xs text-sky-600 hover:underline font-medium">Editar</button>
+                    <button onclick="abrirPerfilCliente('${c.id}')" class="bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-xs px-2.5 py-1 rounded font-semibold">Ver Perfil</button>
+                    <button onclick="editarCliente('${c.id}')" class="text-xs text-slate-600 hover:underline font-medium">Editar</button>
                     <button onclick="eliminarCliente('${c.id}')" class="text-xs text-red-600 hover:underline font-medium">Eliminar</button>
                 </td>
             </tr>
@@ -590,6 +615,266 @@ function renderizarClientes() {
 
     alCambiarClienteAgenda();
 }
+
+window.abrirPerfilCliente = (id) => {
+    clientePerfilActivoId = id;
+    const c = db.clientes.find(item => item.id === id);
+    if (!c) return;
+
+    const mesInput = document.getElementById('perfil-mes-cierre');
+    if (!mesInput.value) mesInput.value = obtenerMesActualLocal();
+
+    document.getElementById('pcli-nombre').value = c.nombre;
+    document.getElementById('pcli-rut').value = c.rut;
+    document.getElementById('pcli-doc').value = c.tipoDocumento;
+    document.getElementById('pcli-tel').value = c.telefono;
+    document.getElementById('pcli-dir').value = c.direccion;
+    document.getElementById('pcli-m3').value = c.piscina.volumenM3;
+    document.getElementById('pcli-rev').value = c.piscina.revestimiento;
+    document.getElementById('pcli-filtro').value = c.piscina.filtro;
+    document.getElementById('pcli-dia').value = c.diaMantencion || '';
+    document.getElementById('pcli-valor').value = Number(c.valorMantencionNeto) > 0 ? c.valorMantencionNeto : '';
+    document.getElementById('pcli-valor-iva').checked = false;
+
+    secciones.forEach(s => {
+        const secEl = document.getElementById(`vista-${s}`);
+        if (secEl) secEl.classList.toggle('hidden', s !== 'perfil-cliente');
+        const btn = document.getElementById(`nav-${s}`);
+        if (btn) {
+            btn.classList.toggle('bg-sky-600', s === 'clientes');
+            btn.classList.toggle('text-white', s === 'clientes');
+            btn.classList.toggle('text-slate-600', s !== 'clientes');
+        }
+    });
+
+    renderizarPerfilCliente();
+};
+
+window.cerrarPerfilCliente = () => {
+    clientePerfilActivoId = null;
+    cambiarVista('clientes');
+};
+
+window.agendarParaClienteDesdePerfil = () => {
+    const id = clientePerfilActivoId;
+    cambiarVista('agenda');
+    if (id) {
+        document.getElementById('ag-cliente').value = id;
+        alCambiarClienteAgenda();
+    }
+};
+
+function calcularDatosCierreMensualCliente(clienteId, mesYYYYMM) {
+    const visitasCliente = db.agenda
+        .filter(a => a.clienteId === clienteId)
+        .sort((a, b) => (b.fecha || '').localeCompare(a.fecha || '') || (b.hora || '').localeCompare(a.hora || ''));
+
+    const completadasMes = visitasCliente.filter(
+        a => a.estado === 'Completado' && (a.fecha || '').startsWith(mesYYYYMM)
+    );
+
+    let sumaServicios = 0;
+    let sumaInsumos = 0;
+    let sumaLiquido = 0;
+    let sumaRetencion = 0;
+    let sumaBruto = 0;
+    let sumaPagado = 0;
+    let sumaPendiente = 0;
+
+    completadasMes.forEach(v => {
+        const c = calcularTotalVisita(v);
+        sumaServicios += c.netoServicio;
+        sumaInsumos += c.netoInsumos;
+        sumaLiquido += c.neto;
+        sumaRetencion += c.iva;
+        sumaBruto += c.total;
+        if (v.estadoPago === 'Pagado') sumaPagado += c.total;
+        else sumaPendiente += c.total;
+    });
+
+    return {
+        visitasCliente,
+        completadasMes,
+        sumaServicios,
+        sumaInsumos,
+        sumaLiquido,
+        sumaRetencion,
+        sumaBruto,
+        sumaPagado,
+        sumaPendiente
+    };
+}
+
+window.renderizarPerfilCliente = () => {
+    if (!clientePerfilActivoId) return;
+    const c = db.clientes.find(item => item.id === clientePerfilActivoId);
+    if (!c) return;
+
+    const mesSeleccionado = document.getElementById('perfil-mes-cierre').value || obtenerMesActualLocal();
+    const datos = calcularDatosCierreMensualCliente(c.id, mesSeleccionado);
+
+    document.getElementById('perfil-cli-titulo').textContent = c.nombre;
+    document.getElementById('perfil-cli-subtitulo').textContent =
+        `RUT: ${c.rut} • ${c.direccion} • Piscina ${c.piscina.volumenM3} m³ • Día habitual: ${c.diaMantencion || 'Sin día fijo'}`;
+
+    document.getElementById('perfil-resumen-mensual').innerHTML = `
+        <div class="bg-slate-50 p-3 rounded-xl border">
+            <div class="text-[11px] text-slate-500">Visitas Mes</div>
+            <div class="font-bold text-base text-slate-900 mt-0.5">${datos.completadasMes.length}</div>
+        </div>
+        <div class="bg-slate-50 p-3 rounded-xl border">
+            <div class="text-[11px] text-slate-500">Servicios + Insumos</div>
+            <div class="font-bold text-sm text-slate-800 mt-0.5">${formatearCLP(datos.sumaServicios)} + ${formatearCLP(datos.sumaInsumos)}</div>
+        </div>
+        <div class="bg-slate-50 p-3 rounded-xl border">
+            <div class="text-[11px] text-slate-500">Total Líquido</div>
+            <div class="font-bold text-base text-slate-900 mt-0.5">${formatearCLP(datos.sumaLiquido)}</div>
+        </div>
+        <div class="bg-amber-50 p-3 rounded-xl border border-amber-200">
+            <div class="text-[11px] text-amber-800">Ret. 2ª Cat. (15,4%)</div>
+            <div class="font-bold text-base text-amber-700 mt-0.5">${formatearCLP(datos.sumaRetencion)}</div>
+        </div>
+        <div class="bg-sky-50 p-3 rounded-xl border border-sky-200">
+            <div class="text-[11px] text-sky-800">Total Bruto Mes</div>
+            <div class="font-bold text-base text-sky-900 mt-0.5">${formatearCLP(datos.sumaBruto)}</div>
+        </div>
+        <div class="bg-rose-50 p-3 rounded-xl border border-rose-200">
+            <div class="text-[11px] text-rose-800">Saldo Por Cobrar</div>
+            <div class="font-bold text-base text-rose-700 mt-0.5">${formatearCLP(datos.sumaPendiente)}</div>
+        </div>
+    `;
+
+    document.getElementById('perfil-total-visitas-badge').textContent = `${datos.visitasCliente.length} registros`;
+
+    const contHist = document.getElementById('perfil-historial-cliente');
+    if (!datos.visitasCliente.length) {
+        contHist.innerHTML = `<div class="bg-white p-6 rounded-xl border text-center text-xs text-slate-500">Este cliente aún no tiene visitas en su historial.</div>`;
+        return;
+    }
+
+    contHist.innerHTML = datos.visitasCliente.map(item => crearTarjetaVisitaHTML(item, false)).join('');
+};
+
+document.getElementById('form-perfil-cliente-detalle').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!clientePerfilActivoId) return;
+
+    const valorBrutoONeto = Number(document.getElementById('pcli-valor').value) || 0;
+    const incluyeIva = document.getElementById('pcli-valor-iva').checked;
+    const valorMantencionNeto = valorBrutoONeto > 0
+        ? calcularTributario(valorBrutoONeto, incluyeIva).neto
+        : 0;
+
+    await actualizarClienteDB(clientePerfilActivoId, {
+        nombre: document.getElementById('pcli-nombre').value,
+        rut: document.getElementById('pcli-rut').value,
+        tipoDocumento: document.getElementById('pcli-doc').value,
+        telefono: document.getElementById('pcli-tel').value,
+        direccion: document.getElementById('pcli-dir').value,
+        diaMantencion: document.getElementById('pcli-dia').value,
+        valorMantencionNeto,
+        piscina: {
+            volumenM3: Number(document.getElementById('pcli-m3').value),
+            revestimiento: document.getElementById('pcli-rev').value,
+            filtro: document.getElementById('pcli-filtro').value
+        }
+    });
+
+    document.getElementById('pcli-valor').value = valorMantencionNeto > 0 ? valorMantencionNeto : '';
+    document.getElementById('pcli-valor-iva').checked = false;
+    await recargarDatos();
+    alert('Ficha del cliente actualizada correctamente.');
+});
+
+window.enviarCierreMensualWA = () => {
+    if (!clientePerfilActivoId) return;
+    const c = db.clientes.find(item => item.id === clientePerfilActivoId);
+    if (!c) return;
+
+    const telefono = normalizarTelefonoChile(c.telefono);
+    if (telefono.length < 11) {
+        alert('El cliente no tiene un teléfono válido.');
+        return;
+    }
+
+    const mesSeleccionado = document.getElementById('perfil-mes-cierre').value || obtenerMesActualLocal();
+    const datos = calcularDatosCierreMensualCliente(c.id, mesSeleccionado);
+    const detalleFechas = datos.completadasMes
+        .slice()
+        .reverse()
+        .map(v => {
+            const cost = calcularTotalVisita(v);
+            return `• ${v.fecha}: ${formatearCLP(cost.total)} (${v.estadoPago})`;
+        })
+        .join('\n') || '• Sin visitas completadas en este período';
+
+    const firmaContacto = perfilActivo
+        ? `${perfilActivo.nombre}${perfilActivo.telefono ? ` (${perfilActivo.telefono})` : ''}`
+        : 'AquaGestión';
+
+    const mensaje = `Hola *${c.nombre}*, te enviamos el resumen de cierre mensual (*${mesSeleccionado}*) de mantención de piscina:\n\n` +
+        `${detalleFechas}\n\n` +
+        `*Resumen (${c.tipoDocumento}):*\n` +
+        `• Líquido: ${formatearCLP(datos.sumaLiquido)}\n` +
+        `• Retención 2ª Cat. (15,4%): ${formatearCLP(datos.sumaRetencion)}\n` +
+        `• *Total Bruto Mes: ${formatearCLP(datos.sumaBruto)}*\n` +
+        `• Pagado: ${formatearCLP(datos.sumaPagado)} | *Saldo Pendiente: ${formatearCLP(datos.sumaPendiente)}*\n\n` +
+        `Saludos, *${firmaContacto}* — *AquaGestión*.`;
+
+    window.open(`https://wa.me/${telefono}?text=${encodeURIComponent(mensaje)}`, '_blank');
+};
+
+window.exportarCierreMensualClienteExcel = () => {
+    if (typeof XLSX === 'undefined' || !clientePerfilActivoId) return;
+    const c = db.clientes.find(item => item.id === clientePerfilActivoId);
+    if (!c) return;
+
+    const mesSeleccionado = document.getElementById('perfil-mes-cierre').value || obtenerMesActualLocal();
+    const datos = calcularDatosCierreMensualCliente(c.id, mesSeleccionado);
+
+    const filas = datos.completadasMes.map(v => {
+        const srv = db.servicios.find(s => s.id === v.servicioId) || { nombre: 'Mantención' };
+        const cost = calcularTotalVisita(v);
+        return {
+            Fecha: v.fecha,
+            Hora: v.hora,
+            Servicio: srv.nombre,
+            Insumos_Aplicados: formatearInsumosTexto(v.insumosUsados),
+            Cloro: v.cloro,
+            pH: v.ph,
+            Servicio_Liquido_CLP: cost.netoServicio,
+            Insumos_Liquido_CLP: cost.netoInsumos,
+            Total_Liquido_CLP: cost.neto,
+            Retencion_15_4_CLP: cost.iva,
+            Total_Bruto_CLP: cost.total,
+            Estado_Pago: v.estadoPago,
+            Medio_Pago: v.metodoPago || '',
+            Observaciones: v.notas
+        };
+    });
+
+    filas.push({
+        Fecha: 'TOTAL CIERRE ' + mesSeleccionado,
+        Hora: '',
+        Servicio: `${datos.completadasMes.length} visitas`,
+        Insumos_Aplicados: '',
+        Cloro: '',
+        pH: '',
+        Servicio_Liquido_CLP: datos.sumaServicios,
+        Insumos_Liquido_CLP: datos.sumaInsumos,
+        Total_Liquido_CLP: datos.sumaLiquido,
+        Retencion_15_4_CLP: datos.sumaRetencion,
+        Total_Bruto_CLP: datos.sumaBruto,
+        Estado_Pago: `Pagado: ${formatearCLP(datos.sumaPagado)}`,
+        Medio_Pago: `Pendiente: ${formatearCLP(datos.sumaPendiente)}`,
+        Observaciones: ''
+    });
+
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(filas), 'Cierre_Mensual');
+    const nombreLimpio = c.nombre.replace(/[^a-zA-Z0-9]/g, '_');
+    XLSX.writeFile(wb, `Cierre_${nombreLimpio}_${mesSeleccionado}.xlsx`);
+};
 
 window.editarCliente = (id) => {
     const c = db.clientes.find(item => item.id === id);
@@ -861,6 +1146,9 @@ function renderizarAgendaYHistorial() {
                 <td class="p-3 text-right">${formatearCLP(costos.neto)}</td>
                 <td class="p-3 text-right text-amber-600">${formatearCLP(costos.iva)}</td>
                 <td class="p-3 text-right font-bold">${formatearCLP(costos.total)}</td>
+                <td class="p-3 text-right">
+                    <button type="button" onclick="abrirModalVisita('${item.id}')" class="text-xs text-sky-600 hover:underline font-medium">Editar</button>
+                </td>
             </tr>
         `;
     }).join('');
@@ -942,24 +1230,40 @@ window.alternarMetodoPagoModal = () => {
 window.abrirModalVisita = (id) => {
     visitaActivaId = id;
     const item = db.agenda.find(a => a.id === id);
-    const cli = item ? db.clientes.find(c => c.id === item.clienteId) : null;
+    if (!item) return;
+
+    const cli = db.clientes.find(c => c.id === item.clienteId);
+    const costos = calcularTotalVisita(item);
     volumenPiscinaActiva = cli && cli.piscina ? Number(cli.piscina.volumenM3) : 0;
 
+    document.getElementById('modal-visita-titulo').textContent =
+        item.estado === 'Completado' ? 'Editar Cobro e Insumos de Visita' : 'Registrar Visita en Terreno';
     document.getElementById('modal-badge-volumen').textContent = `${volumenPiscinaActiva} m³`;
     document.getElementById('calc-vol-titulo').textContent = `${volumenPiscinaActiva} m³`;
-    document.getElementById('vis-estado-pago').value = 'Pendiente';
+    document.getElementById('vis-cloro').value = item.cloro || '1.5 ppm';
+    document.getElementById('vis-ph').value = item.ph || '7.4';
+    document.getElementById('vis-valor-servicio').value = costos.netoServicio;
+    document.getElementById('vis-estado-pago').value = item.estadoPago || 'Pendiente';
+    document.getElementById('vis-metodo-pago').value = item.metodoPago || 'Transferencia';
+    document.getElementById('vis-notas').value = item.notas || 'Limpieza completa y niveles estables.';
     alternarMetodoPagoModal();
     actualizarCalculadoraDosis();
 
+    const mapaCantidades = {};
+    (item.insumosUsados || []).forEach(u => {
+        mapaCantidades[u.quimicoId] = u.cantidad;
+    });
+
     document.getElementById('modal-lista-insumos').innerHTML = db.quimicos.map(q => {
         const trib = calcularTributario(q.valorNeto, false);
+        const cantActual = mapaCantidades[q.id] || 0;
         return `
             <div class="flex items-center justify-between gap-2 text-sm border-b pb-2">
                 <div>
                     <div class="font-medium text-slate-800">${q.nombre}</div>
                     <div class="text-xs text-slate-500">${formatearCLP(trib.neto)} líq. / ${q.unidad}</div>
                 </div>
-                <input type="number" min="0" step="0.5" value="0" data-quimico-id="${q.id}" class="input-insumo-cant border rounded-lg w-20 px-2 py-1 text-right">
+                <input type="number" min="0" step="0.5" value="${cantActual}" data-quimico-id="${q.id}" class="input-insumo-cant border rounded-lg w-20 px-2 py-1 text-right">
             </div>
         `;
     }).join('');
@@ -984,8 +1288,10 @@ document.getElementById('form-completar-visita').addEventListener('submit', asyn
 
     const estadoPago = document.getElementById('vis-estado-pago').value;
     const metodoPago = estadoPago === 'Pagado' ? document.getElementById('vis-metodo-pago').value : '';
+    const valorServicioNeto = Number(document.getElementById('vis-valor-servicio').value) || 0;
 
     await completarVisitaDB(visitaActivaId, {
+        valorServicioNeto,
         cloro: document.getElementById('vis-cloro').value,
         ph: document.getElementById('vis-ph').value,
         notas: document.getElementById('vis-notas').value,
@@ -1145,6 +1451,7 @@ window.exportarExcel = () => {
 function renderizarTodo() {
     renderizarHome();
     renderizarClientes();
+    renderizarPerfilCliente();
     renderizarServicios();
     renderizarQuimicos();
     renderizarUsuarios();
