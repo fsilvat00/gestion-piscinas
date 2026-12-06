@@ -1,21 +1,23 @@
-const TASA_IVA = 0.19;
+export const TASA_RETENCION = 0.154;
 
-export function calcularTributario(monto, incluyeIva = false) {
+export function calcularTributario(monto, incluyeImpuesto = false) {
     const valor = Number(monto) || 0;
-    if (incluyeIva) {
-        const neto = Math.round(valor / (1 + TASA_IVA));
-        const iva = valor - neto;
-        return { neto, iva, total: valor };
+    if (incluyeImpuesto) {
+        const total = Math.round(valor);
+        const neto = Math.round(total * (1 - TASA_RETENCION));
+        const iva = total - neto;
+        return { neto, iva, total };
     }
     const neto = Math.round(valor);
-    const iva = Math.round(neto * TASA_IVA);
-    return { neto, iva, total: neto + iva };
+    const total = Math.round(neto / (1 - TASA_RETENCION));
+    const iva = total - neto;
+    return { neto, iva, total };
 }
 
-export function formatearCLP(valor) {
+export function formatearCLP(monto) {
     return new Intl.NumberFormat('es-CL', {
         style: 'currency',
         currency: 'CLP',
         maximumFractionDigits: 0
-    }).format(valor);
+    }).format(Number(monto) || 0);
 }

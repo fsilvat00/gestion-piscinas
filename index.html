@@ -120,12 +120,12 @@
                     <form id="form-agenda" onsubmit="event.preventDefault()" class="grid grid-cols-1 md:grid-cols-5 gap-3">
                         <input type="date" id="ag-fecha" required class="border rounded-lg px-3 py-2 text-sm">
                         <input type="time" id="ag-hora" value="10:00" required class="border rounded-lg px-3 py-2 text-sm">
-                        <select id="ag-cliente" required class="border rounded-lg px-3 py-2 text-sm"></select>
+                        <select id="ag-cliente" onchange="alCambiarClienteAgenda()" required class="border rounded-lg px-3 py-2 text-sm"></select>
                         <select id="ag-servicio" required class="border rounded-lg px-3 py-2 text-sm"></select>
                         <button type="submit" class="bg-sky-600 hover:bg-sky-700 text-white font-medium rounded-lg px-4 py-2 text-sm">Agendar</button>
                     </form>
                 </div>
-                <div id="lista-agenda" class="space-y-3"></div>
+                <div id="lista-agenda" class="space-y-6"></div>
             </section>
 
             <section id="vista-clientes" class="hidden space-y-6">
@@ -134,11 +134,12 @@
                         <h2 id="titulo-form-cliente" class="font-bold text-slate-800">Nuevo Cliente y Ficha de Piscina</h2>
                         <button type="button" id="btn-cancelar-cli" onclick="cancelarEdicionCliente()" class="hidden text-xs text-slate-500 underline">Cancelar edición</button>
                     </div>
-                    <form id="form-cliente" onsubmit="event.preventDefault()" class="grid grid-cols-1 md:grid-cols-4 gap-3">
+                    <form id="form-cliente" onsubmit="event.preventDefault()" class="grid grid-cols-1 md:grid-cols-4 gap-3 items-center">
                         <input type="hidden" id="cli-id">
                         <input type="text" id="cli-nombre" placeholder="Nombre o Razón Social" required class="border rounded-lg px-3 py-2 text-sm">
                         <input type="text" id="cli-rut" placeholder="RUT (ej. 12.345.678-9)" required class="border rounded-lg px-3 py-2 text-sm">
                         <select id="cli-doc" class="border rounded-lg px-3 py-2 text-sm">
+                            <option value="Boleta Honorarios">Boleta de Honorarios (2ª Cat.)</option>
                             <option value="Boleta">Boleta Electrónica</option>
                             <option value="Factura">Factura Electrónica</option>
                         </select>
@@ -156,7 +157,21 @@
                             <option value="Cartucho">Filtro de Cartucho</option>
                             <option value="Diatomeas">Filtro de Diatomeas</option>
                         </select>
-                        <button type="submit" id="btn-submit-cli" class="bg-sky-600 hover:bg-sky-700 text-white font-medium rounded-lg px-4 py-2 text-sm md:col-span-3">Guardar Cliente</button>
+                        <select id="cli-dia" class="border rounded-lg px-3 py-2 text-sm" title="Día habitual de mantención">
+                            <option value="">Día mantención: Sin día fijo</option>
+                            <option value="Lunes">Día mantención: Lunes</option>
+                            <option value="Martes">Día mantención: Martes</option>
+                            <option value="Miércoles">Día mantención: Miércoles</option>
+                            <option value="Jueves">Día mantención: Jueves</option>
+                            <option value="Viernes">Día mantención: Viernes</option>
+                            <option value="Sábado">Día mantención: Sábado</option>
+                            <option value="Domingo">Día mantención: Domingo</option>
+                        </select>
+                        <input type="number" id="cli-valor" min="0" placeholder="Valor mantención CLP (0 = tarifa estándar)" class="border rounded-lg px-3 py-2 text-sm">
+                        <label class="flex items-center gap-2 text-xs text-slate-600">
+                            <input type="checkbox" id="cli-valor-iva"> Monto ya incluye retención 15,4%
+                        </label>
+                        <button type="submit" id="btn-submit-cli" class="bg-sky-600 hover:bg-sky-700 text-white font-medium rounded-lg px-4 py-2 text-sm md:col-span-4">Guardar Cliente</button>
                     </form>
                 </div>
                 <div class="bg-white rounded-xl border border-slate-200 overflow-x-auto">
@@ -166,6 +181,7 @@
                                 <th class="p-3">Cliente / RUT</th>
                                 <th class="p-3">Contacto</th>
                                 <th class="p-3">Especificaciones Piscina</th>
+                                <th class="p-3">Día y Tarifa</th>
                                 <th class="p-3 text-right">Acciones</th>
                             </tr>
                         </thead>
@@ -177,7 +193,7 @@
             <section id="vista-servicios" class="hidden space-y-6">
                 <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
                     <div class="flex justify-between items-center mb-3">
-                        <h2 id="titulo-form-servicio" class="font-bold text-slate-800">Catálogo de Servicios y Cálculo de IVA (19%)</h2>
+                        <h2 id="titulo-form-servicio" class="font-bold text-slate-800">Catálogo de Servicios y Retención 2ª Categoría (15,4%)</h2>
                         <button type="button" id="btn-cancelar-srv" onclick="cancelarEdicionServicio()" class="hidden text-xs text-slate-500 underline">Cancelar edición</button>
                     </div>
                     <form id="form-servicio" onsubmit="event.preventDefault()" class="grid grid-cols-1 md:grid-cols-4 gap-3 items-center">
@@ -185,7 +201,7 @@
                         <input type="text" id="srv-nombre" placeholder="Nombre del servicio" required class="border rounded-lg px-3 py-2 text-sm md:col-span-2">
                         <input type="number" id="srv-valor" placeholder="Valor en CLP" required class="border rounded-lg px-3 py-2 text-sm">
                         <label class="flex items-center gap-2 text-sm text-slate-600">
-                            <input type="checkbox" id="srv-incluye-iva"> El monto ya incluye IVA
+                            <input type="checkbox" id="srv-incluye-iva"> El monto ya incluye retención 15,4%
                         </label>
                         <button type="submit" id="btn-submit-srv" class="bg-sky-600 hover:bg-sky-700 text-white font-medium rounded-lg px-4 py-2 text-sm md:col-span-4">Agregar Servicio</button>
                     </form>
@@ -195,8 +211,8 @@
                         <thead class="bg-slate-50 text-xs uppercase text-slate-500 border-b">
                             <tr>
                                 <th class="p-3">Servicio</th>
-                                <th class="p-3 text-right">Valor Neto</th>
-                                <th class="p-3 text-right">IVA (19%)</th>
+                                <th class="p-3 text-right">Líquido (Neto)</th>
+                                <th class="p-3 text-right">Ret. 2ª Cat. (15,4%)</th>
                                 <th class="p-3 text-right">Total Bruto</th>
                                 <th class="p-3 text-right">Acciones</th>
                             </tr>
@@ -223,7 +239,7 @@
                         </select>
                         <input type="number" id="quim-valor" placeholder="Precio CLP" required class="border rounded-lg px-3 py-2 text-sm">
                         <label class="flex items-center gap-2 text-sm text-slate-600">
-                            <input type="checkbox" id="quim-incluye-iva"> Incluye IVA
+                            <input type="checkbox" id="quim-incluye-iva"> Incluye ret. 15,4%
                         </label>
                         <button type="submit" id="btn-submit-quim" class="bg-sky-600 hover:bg-sky-700 text-white font-medium rounded-lg px-4 py-2 text-sm md:col-span-5">Guardar Insumo</button>
                     </form>
@@ -234,8 +250,8 @@
                             <tr>
                                 <th class="p-3">Químico / Insumo</th>
                                 <th class="p-3">Unidad</th>
-                                <th class="p-3 text-right">Valor Neto</th>
-                                <th class="p-3 text-right">IVA (19%)</th>
+                                <th class="p-3 text-right">Líquido (Neto)</th>
+                                <th class="p-3 text-right">Ret. 2ª Cat. (15,4%)</th>
                                 <th class="p-3 text-right">Total Bruto</th>
                                 <th class="p-3 text-right">Acciones</th>
                             </tr>
@@ -255,9 +271,9 @@
                                 <th class="p-3">Cliente</th>
                                 <th class="p-3">Detalle, Insumos y Bitácora</th>
                                 <th class="p-3">Estado Pago</th>
-                                <th class="p-3 text-right">Neto</th>
-                                <th class="p-3 text-right">IVA</th>
-                                <th class="p-3 text-right">Total</th>
+                                <th class="p-3 text-right">Líquido</th>
+                                <th class="p-3 text-right">Ret. 15,4%</th>
+                                <th class="p-3 text-right">Bruto</th>
                             </tr>
                         </thead>
                         <tbody id="tabla-historial"></tbody>
