@@ -4,7 +4,8 @@ import {
     crearClienteDB, actualizarClienteDB, eliminarClienteDB,
     crearServicioDB, actualizarServicioDB, eliminarServicioDB,
     crearQuimicoDB, actualizarQuimicoDB, actualizarStockQuimicoDB, eliminarQuimicoDB,
-    crearAgendaDB, completarVisitaDB, actualizarPagoVisitaDB, eliminarAgendaDB,
+    crearAgendaDB, asignarTecnicoAgendaDB, actualizarHoraAgendaDB,
+    completarVisitaDB, actualizarPagoVisitaDB, eliminarAgendaDB,
     crearUsuarioDB, actualizarPerfilDB, eliminarUsuarioDB,
     consultarClientePorRutDB, enviarMensajePortalClienteDB,
     marcarMensajeAtendidoDB, eliminarMensajeClienteDB
@@ -22,6 +23,7 @@ let perfilActivo = null;
 let esAdmin = false;
 let rutPortalActivo = '';
 let portalDatosActuales = null;
+let ordenPersonalizadoRuta = [];
 
 const DIAS_SEMANA_MAP = {
     'Domingo': 0,
@@ -780,8 +782,7 @@ window.accionComprobantePortal = async (indiceVisita, accion) => {
     } else if (accion === 'whatsapp') {
         const textoWA = `Comprobante de Mantención de Piscina — *${c.nombre}* (${formatearFechaComprobante(v.fecha)})\n` +
             `• Servicio: ${v.servicio}\n` +
-            `• Cloro: ${v.cloro || '-'} | pH: ${v.ph || '-'}\n` +
-            `• Estado pago: ${v.estadoPago || 'Pendiente'}`;
+            `• Cloro: ${v.cloro || '-'} | pH: ${v.ph || '-'}`;
         await compartirComprobanteWhatsApp(
             comp.canvas,
             comp.nombreArchivo,
@@ -831,6 +832,23 @@ window.enviarWhatsAppVisita = (id) => {
     window.open(`https://wa.me/${telefono}?text=${encodeURIComponent(mensaje)}`, '_blank');
 };
 
+window.enviarAvisoEnCaminoWA = (id) => {
+    const item = db.agenda.find(a => a.id === id);
+    if (!item) return;
+    const cli = db.clientes.find(c => c.id === item.clienteId);
+    if (!cli) return;
+
+    const telefono = normalizarTelefonoChile(cli.telefono);
+    if (telefono.length < 11) {
+        alert('El cliente no tiene un número de teléfono válido registrado.');
+        return;
+    }
+
+    const firmaContacto = perfilActivo ? perfilActivo.nombre : 'AquaGestión';
+    const mensaje = `Hola *${cli.nombre}*, te aviso que voy en camino a tu domicilio (${cli.direccion}) para realizar la mantención de tu piscina. Llego en unos 15 a 20 minutos. Saludos, *${firmaContacto}* — *AquaGestión*.`;
+    window.open(`https://wa.me/${telefono}?text=${encodeURIComponent(mensaje)}`, '_blank');
+};
+
 function calcularTotalVisita(item) {
     const cli = db.clientes.find(c => c.id === item.clienteId);
     const srv = db.servicios.find(s => s.id === item.servicioId) || { valorNeto: 0 };
@@ -872,47 +890,155 @@ window.cambiarEstadoPagoRapido = async (id, estadoActual) => {
     await recargarDatos();
 };
 
-function crearTarjetaVisitaHTML(item, mostrarDireccion = false) {
-    const cli = db.clientes.find(c => c.id === item.clienteId) || { nombre: 'Desconocido', tipoDocumento: '-', direccion: '' };
+window.cambiarTecnicoVisita = async (id, tecnicoId) => {
+    await asignarTecnicoAgendaDB(id, tecnicoId);
+    await recargarDatos();
+};
+
+function obtenerCitasRutaHoy() {
+    const fechaHoy = obtenerFechaHoyLocal();
+    const selectFiltro = document.getElementById('filtro-ruta-tecnico');
+    const filtroTecId = esAdmin
+        ? (selectFiltro ? selectFiltro.value : '')
+        : (usuarioActualId || '');
+
+    let citas = db.agenda.filter(item => item.fecha === fechaHoy);
+    if (filtroTecId) {
+        citas = citas.filter(item => item.tecnicoId === filtroTecId);
+    }
+
+    citas.sort((a, b) => {
+        const idxA = ordenPersonalizadoRuta.indexOf(a.id);
+        const idxB = ordenPersonalizadoRuta.indexOf(b.id);
+        if (idxA !== -1 && idxB !== -1) return idxA - idxB;
+        if (idxA !== -1) return -1;
+        if (idxB !== -1) return 1;
+        return (a.hora || '').localeCompare(b.hora || '');
+    });
+
+    return citas;
+}
+
+window.moverParadaRuta = (id, direccion) => {
+    const citas = obtenerCitasRutaHoy();
+    const ids = citas.map(c => c.id);
+    const pos = ids.indexOf(id);
+    if (pos === -1) return;
+    const nuevaPos = pos + direccion;
+    if (nuevaPos < 0 || nuevaPos >= ids.length) return;
+
+    [ids[pos], ids[nuevaPos]] = [ids[nuevaPos], ids[pos]];
+    ordenPersonalizadoRuta = ids;
+    renderizarHome();
+};
+
+window.cambiarHoraRapidaVisita = async (id, horaActual) => {
+    const nueva = prompt('Nueva hora estimada para esta parada (HH:MM):', horaActual || '10:00');
+    if (!nueva || !/^\d{2}:\d{2}$/.test(nueva.trim())) return;
+    await actualizarHoraAgendaDB(id, nueva.trim());
+    await recargarDatos();
+};
+
+function crearTarjetaVisitaHTML(item, mostrarDireccion = false, infoRuta = null) {
+    const cli = db.clientes.find(c => c.id === item.clienteId) || { nombre: 'Desconocido', tipoDocumento: '-', direccion: '', piscina: { volumenM3: 0 } };
     const srv = db.servicios.find(s => s.id === item.servicioId) || { nombre: 'Servicio', valorNeto: 0 };
+    const tec = db.perfiles.find(p => p.id === item.tecnicoId);
     const costos = calcularTotalVisita(item);
     const esCompletado = item.estado === 'Completado';
     const esPagado = item.estadoPago === 'Pagado';
 
+    const dirEncoded = encodeURIComponent(`${cli.direccion || ''}, Chile`);
+    const urlWaze = `https://waze.com/ul?q=${dirEncoded}&navigate=yes`;
+    const urlMaps = `https://www.google.com/maps/search/?api=1&query=${dirEncoded}`;
+
+    const selectorTecnicoHTML = esAdmin && db.perfiles.length ? `
+        <select onchange="cambiarTecnicoVisita('${item.id}', this.value)" title="Asignar técnico a esta parada"
+            class="text-xs border border-slate-200 rounded-lg px-2 py-1 bg-slate-50 text-slate-700 font-medium">
+            <option value="">Sin técnico</option>
+            ${db.perfiles.map(p => `<option value="${p.id}" ${item.tecnicoId === p.id ? 'selected' : ''}>${p.nombre}</option>`).join('')}
+        </select>
+    ` : (tec ? `<span class="text-xs bg-indigo-50 text-indigo-700 font-semibold px-2 py-0.5 rounded-full">Técnico: ${tec.nombre}</span>` : '');
+
     return `
-        <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col md:flex-row justify-between gap-4">
-            <div>
-                <div class="flex flex-wrap items-center gap-2">
-                    <span class="text-xs font-bold px-2.5 py-0.5 rounded-full ${esCompletado ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}">
-                        ${item.estado}
-                    </span>
-                    ${esCompletado ? `
-                        <button type="button" onclick="cambiarEstadoPagoRapido('${item.id}', '${item.estadoPago}')"
-                            title="Haz clic para cambiar el estado de pago"
-                            class="text-xs font-bold px-2.5 py-0.5 rounded-full cursor-pointer ${esPagado ? 'bg-sky-100 text-sky-700 hover:bg-sky-200' : 'bg-rose-100 text-rose-700 hover:bg-rose-200'}">
-                            ${esPagado ? `Pagado${item.metodoPago ? ` (${item.metodoPago})` : ''}` : 'Pago Pendiente'}
+        <div class="bg-white p-4 rounded-xl border ${esCompletado ? 'border-emerald-200 bg-emerald-50/20' : 'border-slate-200'} shadow-sm flex flex-col lg:flex-row justify-between gap-4">
+            <div class="flex gap-3 items-start">
+                ${infoRuta ? `
+                    <div class="flex flex-col items-center gap-1 shrink-0 pt-0.5">
+                        <span class="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold ${esCompletado ? 'bg-emerald-600 text-white' : 'bg-sky-600 text-white'}">
+                            ${infoRuta.numero}
+                        </span>
+                        <button type="button" onclick="moverParadaRuta('${item.id}', -1)" ${infoRuta.esPrimera ? 'disabled' : ''}
+                            title="Subir parada en ruta"
+                            class="text-[11px] px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 disabled:opacity-30">▲</button>
+                        <button type="button" onclick="moverParadaRuta('${item.id}', 1)" ${infoRuta.esUltima ? 'disabled' : ''}
+                            title="Bajar parada en ruta"
+                            class="text-[11px] px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 disabled:opacity-30">▼</button>
+                    </div>
+                ` : ''}
+
+                <div class="space-y-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="text-xs font-bold px-2.5 py-0.5 rounded-full ${esCompletado ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}">
+                            ${item.estado}
+                        </span>
+                        ${esCompletado ? `
+                            <button type="button" onclick="cambiarEstadoPagoRapido('${item.id}', '${item.estadoPago}')"
+                                title="Haz clic para cambiar el estado de pago"
+                                class="text-xs font-bold px-2.5 py-0.5 rounded-full cursor-pointer ${esPagado ? 'bg-sky-100 text-sky-700 hover:bg-sky-200' : 'bg-rose-100 text-rose-700 hover:bg-rose-200'}">
+                                ${esPagado ? `Pagado${item.metodoPago ? ` (${item.metodoPago})` : ''}` : 'Pago Pendiente'}
+                            </button>
+                        ` : ''}
+                        <button type="button" onclick="cambiarHoraRapidaVisita('${item.id}', '${item.hora}')" title="Clic para ajustar hora"
+                            class="text-sm font-semibold text-slate-700 hover:text-sky-600 underline decoration-dotted">
+                            ${infoRuta ? `${item.hora} hrs` : `${item.fecha} • ${item.hora} hrs`}
                         </button>
+                        ${selectorTecnicoHTML}
+                    </div>
+
+                    <div class="flex flex-wrap items-center gap-2">
+                        <h4 class="font-bold text-slate-900">${cli.nombre}</h4>
+                        ${cli.id && !clientePerfilActivoId ? `<button type="button" onclick="abrirPerfilCliente('${cli.id}')" class="text-xs text-sky-600 hover:underline font-medium">Ver perfil</button>` : ''}
+                        ${cli.piscina ? `<span class="text-[11px] bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full font-medium">${cli.piscina.volumenM3} m³ • ${cli.piscina.filtro}</span>` : ''}
+                    </div>
+
+                    <p class="text-sm text-slate-600">
+                        ${srv.nombre}${mostrarDireccion && cli.direccion ? ` — <span class="font-medium text-slate-700">${cli.direccion}</span>` : ''}
+                    </p>
+
+                    ${mostrarDireccion && cli.direccion ? `
+                        <div class="flex flex-wrap items-center gap-2 pt-1">
+                            <a href="${urlWaze}" target="_blank" rel="noopener"
+                                class="inline-flex items-center gap-1 text-xs font-semibold bg-cyan-50 hover:bg-cyan-100 text-cyan-800 border border-cyan-200 px-2.5 py-1 rounded-lg">
+                                Waze
+                            </a>
+                            <a href="${urlMaps}" target="_blank" rel="noopener"
+                                class="inline-flex items-center gap-1 text-xs font-semibold bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 px-2.5 py-1 rounded-lg">
+                                Google Maps
+                            </a>
+                            ${!esCompletado ? `
+                                <button type="button" onclick="enviarAvisoEnCaminoWA('${item.id}')"
+                                    class="inline-flex items-center gap-1 text-xs font-semibold bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 px-2.5 py-1 rounded-lg">
+                                    Voy en camino WA
+                                </button>
+                            ` : ''}
+                        </div>
                     ` : ''}
-                    <span class="text-sm font-semibold text-slate-700">${item.fecha} • ${item.hora} hrs</span>
+
+                    <p class="text-xs text-slate-500 pt-0.5">
+                        Servicio${costos.esTarifaPersonalizada ? ' (personalizado)' : ''}: ${formatearCLP(costos.netoServicio)} +
+                        Insumos: ${costos.insumosIncluidos ? '<span class="text-emerald-700 font-semibold">Incluidos ($0)</span>' : formatearCLP(costos.netoInsumos)} |
+                        Ret. 15,4%: ${formatearCLP(costos.iva)} | <strong>Bruto: ${formatearCLP(costos.total)}</strong> (${cli.tipoDocumento})
+                    </p>
                 </div>
-                <div class="flex items-center gap-2 mt-1">
-                    <h4 class="font-bold text-slate-900">${cli.nombre}</h4>
-                    ${cli.id && !clientePerfilActivoId ? `<button type="button" onclick="abrirPerfilCliente('${cli.id}')" class="text-xs text-sky-600 hover:underline font-medium">Ver perfil</button>` : ''}
-                </div>
-                <p class="text-sm text-slate-600">${srv.nombre}${mostrarDireccion && cli.direccion ? ` — <span class="text-slate-500">${cli.direccion}</span>` : ''}</p>
-                <p class="text-xs text-slate-500 mt-1">
-                    Servicio${costos.esTarifaPersonalizada ? ' (personalizado)' : ''}: ${formatearCLP(costos.netoServicio)} +
-                    Insumos: ${costos.insumosIncluidos ? '<span class="text-emerald-700 font-semibold">Incluidos ($0)</span>' : formatearCLP(costos.netoInsumos)} |
-                    Ret. 15,4%: ${formatearCLP(costos.iva)} | <strong>Bruto: ${formatearCLP(costos.total)}</strong> (${cli.tipoDocumento})
-                </p>
             </div>
-            <div class="flex flex-wrap items-center gap-2">
+
+            <div class="flex flex-wrap items-center gap-2 self-start lg:self-center">
                 ${!esCompletado ? `
-                    <button onclick="enviarWhatsAppVisita('${item.id}')" class="bg-green-50 hover:bg-green-100 text-green-700 border border-green-300 text-sm px-3 py-2 rounded-lg font-medium">
-                        Avisar WhatsApp
+                    <button onclick="enviarWhatsAppVisita('${item.id}')" class="bg-green-50 hover:bg-green-100 text-green-700 border border-green-300 text-xs px-3 py-2 rounded-lg font-medium">
+                        Recordatorio WA
                     </button>
-                    <button onclick="abrirModalVisita('${item.id}')" class="bg-emerald-600 hover:bg-emerald-700 text-white text-sm px-3 py-2 rounded-lg font-medium">
-                        Registrar Visita e Insumos
+                    <button onclick="abrirModalVisita('${item.id}')" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs px-3.5 py-2 rounded-lg font-semibold">
+                        Registrar Visita
                     </button>
                     <button onclick="eliminarVisita('${item.id}')" class="text-xs text-red-600 hover:underline px-2 py-2">
                         Eliminar
@@ -1005,35 +1131,216 @@ function renderizarMensajesPortalEnHome() {
     }).join('');
 }
 
+function renderizarCargaVehiculoRuta(citasHoy) {
+    const bloque = document.getElementById('bloque-carga-vehiculo');
+    const pendientesHoy = citasHoy.filter(c => c.estado !== 'Completado');
+
+    if (!pendientesHoy.length) {
+        bloque.classList.add('hidden');
+        return;
+    }
+
+    let totalM3Pendientes = 0;
+    let totalTabletasSugeridas = 0;
+    let cloroGranuladoBaseGr = 0;
+
+    pendientesHoy.forEach(item => {
+        const cli = db.clientes.find(c => c.id === item.clienteId);
+        const vol = cli && cli.piscina ? Number(cli.piscina.volumenM3) : 0;
+        totalM3Pendientes += vol;
+        totalTabletasSugeridas += Math.max(1, Math.round((vol / 22) * 2) / 2);
+        cloroGranuladoBaseGr += Math.round(vol * 3);
+    });
+
+    const qTabletas = db.quimicos.find(q =>
+        (q.nombre || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes('tableta')
+    );
+    const alertaStockTabletas = qTabletas && Number(qTabletas.stockActual) < totalTabletasSugeridas;
+
+    bloque.classList.remove('hidden');
+    bloque.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="font-bold text-xs uppercase tracking-wide text-sky-900">
+                Carga Sugerida del Vehículo (${pendientesHoy.length} paradas pendientes • ${totalM3Pendientes} m³ totales)
+            </h3>
+            ${alertaStockTabletas ? `
+                <span class="text-[11px] font-bold bg-rose-100 text-rose-700 px-2.5 py-0.5 rounded-full">
+                    Stock bajo en bodega: quedan ${qTabletas.stockActual} tabletas
+                </span>
+            ` : ''}
+        </div>
+        <div class="flex flex-wrap gap-2 text-xs">
+            <span class="bg-white border border-sky-200 text-slate-800 px-3 py-1 rounded-lg font-medium">
+                Tabletas Triple Acción: <strong>${totalTabletasSugeridas} unid.</strong>
+            </span>
+            <span class="bg-white border border-sky-200 text-slate-800 px-3 py-1 rounded-lg font-medium">
+                Cloro Granulado reserva: <strong>~${(cloroGranuladoBaseGr / 1000).toFixed(2)} kg</strong>
+            </span>
+            <span class="bg-white border border-sky-200 text-slate-800 px-3 py-1 rounded-lg font-medium">
+                Kit Regulador pH + Alguicida + Fotómetro/Gotas
+            </span>
+        </div>
+    `;
+}
+
+window.imprimirHojaRutaDiaria = () => {
+    const citasHoy = obtenerCitasRutaHoy();
+    if (!citasHoy.length) {
+        alert('No hay paradas en la hoja de ruta de hoy para imprimir.');
+        return;
+    }
+
+    const fechaLegible = new Date().toLocaleDateString('es-CL', {
+        weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
+    });
+
+    const filasHTML = citasHoy.map((item, idx) => {
+        const cli = db.clientes.find(c => c.id === item.clienteId) || { nombre: '-', direccion: '-', telefono: '-', piscina: { volumenM3: 0, filtro: '-' } };
+        const srv = db.servicios.find(s => s.id === item.servicioId) || { nombre: 'Mantención' };
+        const tec = db.perfiles.find(p => p.id === item.tecnicoId);
+        return `
+            <tr>
+                <td style="text-align:center;font-weight:bold;">${idx + 1}</td>
+                <td>${item.hora} hrs</td>
+                <td><strong>${cli.nombre}</strong><br><small>${cli.telefono}</small></td>
+                <td>${cli.direccion}</td>
+                <td>${cli.piscina.volumenM3} m³ (${cli.piscina.filtro})</td>
+                <td>${srv.nombre}${tec ? `<br><small>Téc: ${tec.nombre}</small>` : ''}</td>
+                <td>${cli.quimicosIncluidos ? 'Incluidos' : 'Cobro aparte'}</td>
+                <td>${item.estado}</td>
+            </tr>
+        `;
+    }).join('');
+
+    const ventana = window.open('', '_blank', 'width=1050,height=720');
+    if (!ventana) {
+        alert('Permite las ventanas emergentes para imprimir la hoja de ruta.');
+        return;
+    }
+
+    ventana.document.write(`
+        <!DOCTYPE html>
+        <html lang="es">
+        <head>
+            <meta charset="UTF-8">
+            <title>Hoja de Ruta Diaria — AquaGestión</title>
+            <style>
+                body { font-family: Arial, sans-serif; padding: 20px; color: #0f172a; }
+                h1 { font-size: 18px; margin: 0 0 4px 0; }
+                p { font-size: 12px; color: #475569; margin: 0 0 14px 0; }
+                table { width: 100%; border-collapse: collapse; font-size: 12px; }
+                th, td { border: 1px solid #cbd5e1; padding: 7px 8px; text-align: left; }
+                th { background: #f1f5f9; text-transform: uppercase; font-size: 11px; }
+            </style>
+        </head>
+        <body>
+            <h1>AquaGestión — Hoja de Ruta Diaria</h1>
+            <p>${fechaLegible.charAt(0).toUpperCase() + fechaLegible.slice(1)} • Total paradas: ${citasHoy.length}</p>
+            <table>
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>Hora</th>
+                        <th>Cliente</th>
+                        <th>Dirección / Comuna</th>
+                        <th>Piscina</th>
+                        <th>Servicio / Técnico</th>
+                        <th>Químicos</th>
+                        <th>Estado</th>
+                    </tr>
+                </thead>
+                <tbody>${filasHTML}</tbody>
+            </table>
+        </body>
+        </html>
+    `);
+    ventana.document.close();
+    ventana.focus();
+    setTimeout(() => { ventana.print(); ventana.close(); }, 200);
+};
+
+window.enviarHojaRutaWhatsApp = () => {
+    const citasHoy = obtenerCitasRutaHoy();
+    if (!citasHoy.length) {
+        alert('No hay paradas en la hoja de ruta de hoy.');
+        return;
+    }
+
+    const selectFiltro = document.getElementById('filtro-ruta-tecnico');
+    const tecSeleccionadoId = esAdmin ? (selectFiltro ? selectFiltro.value : '') : usuarioActualId;
+    const tecDestino = db.perfiles.find(p => p.id === tecSeleccionadoId);
+
+    const lineas = citasHoy.map((item, idx) => {
+        const cli = db.clientes.find(c => c.id === item.clienteId) || { nombre: '-', direccion: '-', piscina: { volumenM3: 0 } };
+        const estadoMarca = item.estado === 'Completado' ? '✅' : '⏳';
+        return `${idx + 1}. ${estadoMarca} *${item.hora} hrs* — *${cli.nombre}* (${cli.piscina.volumenM3} m³)\n   📍 ${cli.direccion}`;
+    }).join('\n');
+
+    const texto = `*Hoja de Ruta AquaGestión — ${formatearFechaComprobante(obtenerFechaHoyLocal())}*\n\n${lineas}`;
+    const tel = tecDestino ? normalizarTelefonoChile(tecDestino.telefono) : '';
+    if (tel.length >= 11) {
+        window.open(`https://wa.me/${tel}?text=${encodeURIComponent(texto)}`, '_blank');
+    } else {
+        window.open(`https://wa.me/?text=${encodeURIComponent(texto)}`, '_blank');
+    }
+};
+
 function renderizarHome() {
     renderizarMensajesPortalEnHome();
 
-    const fechaHoy = obtenerFechaHoyLocal();
-    const citasHoy = db.agenda
-        .filter(item => item.fecha === fechaHoy)
-        .sort((a, b) => (a.hora || '').localeCompare(b.hora || ''));
+    const selectFiltroTec = document.getElementById('filtro-ruta-tecnico');
+    if (selectFiltroTec) {
+        if (esAdmin && db.perfiles.length > 0) {
+            const valorPrevio = selectFiltroTec.value;
+            selectFiltroTec.classList.remove('hidden');
+            selectFiltroTec.innerHTML = `<option value="">Todos los técnicos</option>` +
+                db.perfiles.map(p => `<option value="${p.id}" ${p.id === valorPrevio ? 'selected' : ''}>Ruta: ${p.nombre}</option>`).join('');
+        } else {
+            selectFiltroTec.classList.add('hidden');
+        }
+    }
 
+    const citasHoy = obtenerCitasRutaHoy();
     const pendientes = citasHoy.filter(c => c.estado !== 'Completado').length;
     const completadas = citasHoy.filter(c => c.estado === 'Completado').length;
+    const total = citasHoy.length;
+    const porcentaje = total > 0 ? Math.round((completadas / total) * 100) : 0;
+
+    let volTotalDia = 0;
+    citasHoy.forEach(item => {
+        const cli = db.clientes.find(c => c.id === item.clienteId);
+        if (cli && cli.piscina) volTotalDia += Number(cli.piscina.volumenM3) || 0;
+    });
 
     const fechaLegible = new Date().toLocaleDateString('es-CL', {
         weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
     });
     document.getElementById('subtitulo-hoy').textContent = fechaLegible.charAt(0).toUpperCase() + fechaLegible.slice(1);
-    document.getElementById('resumen-hoy').textContent = `${citasHoy.length} citas hoy (${pendientes} pendientes • ${completadas} completadas)`;
+    document.getElementById('resumen-hoy').textContent = `${completadas} de ${total} paradas completadas (${pendientes} pendientes)`;
+    document.getElementById('resumen-volumen-ruta').textContent = `Volumen total ruta: ${volTotalDia} m³`;
+    document.getElementById('badge-progreso-ruta').textContent = `${porcentaje}%`;
+    document.getElementById('barra-progreso-ruta').style.width = `${porcentaje}%`;
+
+    renderizarCargaVehiculoRuta(citasHoy);
 
     const contenedor = document.getElementById('lista-citas-hoy');
     if (!citasHoy.length) {
         contenedor.innerHTML = `
             <div class="bg-white p-8 rounded-xl border border-slate-200 text-center space-y-2">
-                <p class="font-medium text-slate-700">No hay visitas programadas para hoy.</p>
+                <p class="font-medium text-slate-700">No hay paradas asignadas en la hoja de ruta de hoy.</p>
                 <p class="text-xs text-slate-500">Puedes agendar una nueva visita o revisar las próximas fechas en Calendario.</p>
             </div>
         `;
         return;
     }
 
-    contenedor.innerHTML = citasHoy.map(item => crearTarjetaVisitaHTML(item, true)).join('');
+    contenedor.innerHTML = citasHoy.map((item, idx) =>
+        crearTarjetaVisitaHTML(item, true, {
+            numero: idx + 1,
+            esPrimera: idx === 0,
+            esUltima: idx === citasHoy.length - 1
+        })
+    ).join('');
 }
 
 function renderizarClientes() {
@@ -1081,6 +1388,12 @@ function renderizarClientes() {
         const extraDia = c.diaMantencion ? ` — ${c.diaMantencion}` : '';
         return `<option value="${c.id}">${c.nombre}${extraDia} (${c.tipoDocumento})</option>`;
     }).join('');
+
+    const selectAgTec = document.getElementById('ag-tecnico');
+    if (selectAgTec) {
+        selectAgTec.innerHTML = `<option value="">Técnico: Sin asignar</option>` +
+            db.perfiles.map(p => `<option value="${p.id}">${p.nombre} (${p.rol === 'admin' ? 'Admin' : 'Técnico'})</option>`).join('');
+    }
 
     alCambiarClienteAgenda();
 }
@@ -2142,7 +2455,8 @@ document.getElementById('form-agenda').addEventListener('submit', async (e) => {
         fecha: document.getElementById('ag-fecha').value,
         hora: document.getElementById('ag-hora').value,
         clienteId: document.getElementById('ag-cliente').value,
-        servicioId: document.getElementById('ag-servicio').value
+        servicioId: document.getElementById('ag-servicio').value,
+        tecnicoId: document.getElementById('ag-tecnico').value || null
     });
     e.target.reset();
     document.getElementById('ag-fecha').value = obtenerFechaHoyLocal();

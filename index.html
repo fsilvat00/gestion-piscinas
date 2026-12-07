@@ -64,7 +64,7 @@
     <div id="app-admin-contenedor">
         <header class="bg-white border-b border-slate-200 sticky top-0 z-10">
             <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-                <button type="button" onclick="cambiarVista('home')" class="flex items-center gap-2 text-left hover:opacity-85 transition-opacity cursor-pointer" title="Ir al Inicio (Citas del día)">
+                <button type="button" onclick="cambiarVista('home')" class="flex items-center gap-2 text-left hover:opacity-85 transition-opacity cursor-pointer" title="Ir al Inicio (Hoja de Ruta Diaria)">
                     <span class="bg-sky-600 text-white font-bold px-2.5 py-1 rounded-lg">AG</span>
                     <h1 class="font-bold text-lg text-slate-900">AquaGestión <span id="badge-rol" class="text-xs font-medium bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full">Piscinas</span></h1>
                 </button>
@@ -93,19 +93,44 @@
 
         <main class="max-w-6xl mx-auto px-4 py-6">
 
-            <section id="vista-home" class="space-y-6">
-                <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-wrap justify-between items-center gap-4">
-                    <div>
-                        <h2 class="font-bold text-lg text-slate-900">Citas del Día</h2>
-                        <p id="subtitulo-hoy" class="text-xs text-slate-500 mt-0.5"></p>
+            <section id="vista-home" class="space-y-5">
+                <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">
+                    <div class="flex flex-wrap justify-between items-center gap-4">
+                        <div>
+                            <div class="flex items-center gap-2">
+                                <h2 class="font-bold text-lg text-slate-900">Hoja de Ruta Diaria</h2>
+                                <span id="badge-progreso-ruta" class="text-xs font-bold bg-emerald-100 text-emerald-800 px-2.5 py-0.5 rounded-full">0%</span>
+                            </div>
+                            <p id="subtitulo-hoy" class="text-xs text-slate-500 mt-0.5"></p>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <select id="filtro-ruta-tecnico" onchange="renderizarHome()" class="hidden border rounded-lg px-3 py-2 text-xs font-medium bg-slate-50 text-slate-700">
+                                <option value="">Todos los técnicos</option>
+                            </select>
+                            <button type="button" onclick="imprimirHojaRutaDiaria()" class="bg-slate-800 hover:bg-slate-900 text-white text-xs font-medium px-3.5 py-2 rounded-lg">
+                                Imprimir Ruta
+                            </button>
+                            <button type="button" onclick="enviarHojaRutaWhatsApp()" class="bg-green-600 hover:bg-green-700 text-white text-xs font-medium px-3.5 py-2 rounded-lg">
+                                Enviar Ruta WA
+                            </button>
+                            <button type="button" onclick="cambiarVista('agenda')" class="bg-sky-600 hover:bg-sky-700 text-white text-xs font-medium px-3.5 py-2 rounded-lg">
+                                + Agendar
+                            </button>
+                        </div>
                     </div>
-                    <div class="flex items-center gap-3">
-                        <span id="resumen-hoy" class="text-xs font-semibold bg-sky-50 text-sky-700 border border-sky-200 px-3 py-1.5 rounded-lg"></span>
-                        <button onclick="cambiarVista('agenda')" class="bg-sky-600 hover:bg-sky-700 text-white text-sm font-medium px-4 py-2 rounded-lg">
-                            + Agendar Visita
-                        </button>
+
+                    <div class="space-y-1.5">
+                        <div class="flex justify-between text-xs text-slate-600">
+                            <span id="resumen-hoy" class="font-semibold text-sky-800"></span>
+                            <span id="resumen-volumen-ruta" class="text-slate-500"></span>
+                        </div>
+                        <div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
+                            <div id="barra-progreso-ruta" class="bg-emerald-500 h-2 rounded-full transition-all duration-300" style="width: 0%"></div>
+                        </div>
                     </div>
                 </div>
+
+                <div id="bloque-carga-vehiculo" class="bg-sky-50/90 p-4 rounded-xl border border-sky-200 shadow-sm space-y-2.5"></div>
 
                 <div id="bloque-mensajes-portal" class="hidden bg-amber-50 p-5 rounded-xl border border-amber-200 shadow-sm space-y-3">
                     <div class="flex items-center justify-between">
@@ -121,11 +146,14 @@
             <section id="vista-agenda" class="hidden space-y-6">
                 <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
                     <h2 class="font-bold text-slate-800 mb-3">Agendar Nueva Visita</h2>
-                    <form id="form-agenda" onsubmit="event.preventDefault()" class="grid grid-cols-1 md:grid-cols-5 gap-3">
+                    <form id="form-agenda" onsubmit="event.preventDefault()" class="grid grid-cols-1 md:grid-cols-6 gap-3">
                         <input type="date" id="ag-fecha" required class="border rounded-lg px-3 py-2 text-sm">
                         <input type="time" id="ag-hora" value="10:00" required class="border rounded-lg px-3 py-2 text-sm">
                         <select id="ag-cliente" onchange="alCambiarClienteAgenda()" required class="border rounded-lg px-3 py-2 text-sm"></select>
                         <select id="ag-servicio" required class="border rounded-lg px-3 py-2 text-sm"></select>
+                        <select id="ag-tecnico" class="border rounded-lg px-3 py-2 text-sm">
+                            <option value="">Técnico: Sin asignar</option>
+                        </select>
                         <button type="submit" class="bg-sky-600 hover:bg-sky-700 text-white font-medium rounded-lg px-4 py-2 text-sm">Agendar</button>
                     </form>
                 </div>
