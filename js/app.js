@@ -9,6 +9,8 @@ import {
     consultarClientePorRutDB, enviarMensajePortalClienteDB,
     marcarMensajeAtendidoDB, eliminarMensajeClienteDB
 } from './store.js?v=20261206';
+import { calcularTributario, formatearCLP } from './iva.js?v=20261206';
+
 let db = { clientes: [], servicios: [], quimicos: [], agenda: [], perfiles: [], mensajesClientes: [] };
 let visitaActivaId = null;
 let volumenPiscinaActiva = 0;
@@ -74,6 +76,54 @@ function obtenerProximaFechaParaDia(nombreDia) {
     const diff = (objetivo - actual + 7) % 7;
     fecha.setDate(fecha.getDate() + diff);
     return formatearFechaLocal(fecha);
+}
+
+function obtenerProximasFechasSemanales(nombreDia, cantidadSemanas = 4) {
+    if (!nombreDia || !(nombreDia in DIAS_SEMANA_MAP)) return [];
+    const primeraISO = obtenerProximaFechaParaDia(nombreDia);
+    const [anio, mes, dia] = primeraISO.split('-').map(Number);
+    const fechas = [];
+
+    for (let i = 0; i < cantidadSemanas; i++) {
+        const d = new Date(anio, mes - 1, dia + (i * 7));
+        fechas.push(formatearFechaLocal(d));
+    }
+    return fechas;
+}
+
+async function sincronizarAgendaDiasFijos(cantidadSemanas = 4) {
+    if (!db.clientes.length || !db.servicios.length) return false;
+
+    const servicioBase = db.servicios.find(s =>
+        (s.nombre || '').toLowerCase().includes('mantenc')
+    ) || db.servicios[0];
+
+    const existentes = new Set(
+        db.agenda.map(a => `${a.clienteId}__${a.fecha}`)
+    );
+
+    let seCrearonCitas = false;
+
+    for (const cli of db.clientes) {
+        if (!cli.diaMantencion || !(cli.diaMantencion in DIAS_SEMANA_MAP)) continue;
+
+        const fechasObjetivo = obtenerProximasFechasSemanales(cli.diaMantencion, cantidadSemanas);
+        for (const fechaISO of fechasObjetivo) {
+            const clave = `${cli.id}__${fechaISO}`;
+            if (existentes.has(clave)) continue;
+
+            await crearAgendaDB({
+                fecha: fechaISO,
+                hora: '10:00',
+                clienteId: cli.id,
+                servicioId: servicioBase.id
+            });
+            existentes.add(clave);
+            seCrearonCitas = true;
+        }
+    }
+
+    return seCrearonCitas;
 }
 
 function calcularMargenProducto(costoNeto, ventaNeto) {
@@ -338,6 +388,11 @@ document.getElementById('form-portal-cliente').addEventListener('submit', async 
 
 async function recargarDatos() {
     db = await obtenerDB();
+    const huboNuevas = await sincronizarAgendaDiasFijos(4);
+    if (huboNuevas) {
+        db = await obtenerDB();
+    }
+
     perfilActivo = db.perfiles.find(
         p => p.id === usuarioActualId || (p.email || '').toLowerCase() === usuarioActualEmail
     ) || null;
@@ -749,7 +804,6 @@ window.enviarWhatsAppVisita = (id) => {
     }
 
     const srv = db.servicios.find(s => s.id === item.servicioId) || { nombre: 'Mantención de Piscina', valorNeto: 0 };
-    const costos = calcularTotalVisita(item);
     const firmaContacto = perfilActivo
         ? `${perfilActivo.nombre}${perfilActivo.telefono ? ` (${perfilActivo.telefono})` : ''}`
         : 'AquaGestión';
@@ -757,26 +811,17 @@ window.enviarWhatsAppVisita = (id) => {
 
     if (item.estado === 'Completado') {
         const insumosTxt = formatearInsumosTexto(item.insumosUsados);
-        const estadoPagoTxt = item.estadoPago === 'Pagado'
-            ? `Pagado${item.metodoPago ? ` (${item.metodoPago})` : ''}`
-            : 'Pendiente de pago';
-        const detalleQuimicosCobro = costos.insumosIncluidos
-            ? ' (incluidos en plan)'
-            : '';
-        mensaje = `Hola *${cli.nombre}*, te enviamos el reporte técnico de tu visita de hoy (${item.fecha}):\n\n` +
+        mensaje = `Hola *${cli.nombre}*, te enviamos el reporte técnico de tu visita de hoy (${formatearFechaComprobante(item.fecha)}):\n\n` +
                   `• *Servicio:* ${srv.nombre}\n` +
                   `• *Cloro Libre:* ${item.cloro || '-'} | *Cloro Total:* ${item.cloroTotal || '-'}\n` +
                   `• *Nivel pH:* ${item.ph || '-'}\n` +
                   `• *Alcalinidad:* ${item.alcalinidad || '-'} | *Carbonatos:* ${item.carbonatos || '-'}\n` +
-                  `• *Insumos aplicados:* ${insumosTxt}${detalleQuimicosCobro}\n` +
+                  `• *Insumos aplicados:* ${insumosTxt}\n` +
                   `• *Observaciones:* ${item.notas}\n\n` +
-                  `*Resumen (${cli.tipoDocumento}):*\n` +
-                  `Líquido: ${formatearCLP(costos.neto)} | Ret. 2ª Cat. (15,4%): ${formatearCLP(costos.iva)}\n` +
-                  `*Total Bruto: ${formatearCLP(costos.total)}* — *${estadoPagoTxt}*\n\n` +
                   `Saludos, *${firmaContacto}* — *AquaGestión*.`;
     } else {
         mensaje = `Hola *${cli.nombre}*, te recordamos tu visita de mantención de piscina programada:\n\n` +
-                  `• *Fecha:* ${item.fecha}\n` +
+                  `• *Fecha:* ${formatearFechaComprobante(item.fecha)}\n` +
                   `• *Hora:* ${item.hora} hrs\n` +
                   `• *Servicio:* ${srv.nombre}\n` +
                   `• *Dirección:* ${cli.direccion}\n\n` +
