@@ -389,19 +389,60 @@ document.getElementById('form-portal-cliente').addEventListener('submit', async 
 });
 
 async function recargarDatos() {
-    db = await obtenerDB();
-    const huboNuevas = await sincronizarAgendaDiasFijos(4);
-    if (huboNuevas) {
+    try {
         db = await obtenerDB();
-    }
+        const huboNuevas = await sincronizarAgendaDiasFijos(4);
+        if (huboNuevas) {
+            db = await obtenerDB();
+        }
 
-    perfilActivo = db.perfiles.find(
-        p => p.id === usuarioActualId || (p.email || '').toLowerCase() === usuarioActualEmail
-    ) || null;
-    esAdmin = perfilActivo ? perfilActivo.rol === 'admin' : false;
-    document.getElementById('nav-usuarios').classList.toggle('hidden', !esAdmin);
-    document.getElementById('badge-rol').textContent = esAdmin ? 'Admin' : 'Técnico';
-    renderizarTodo();
+        // 1. Buscar perfil en los datos cargados por store.js
+        perfilActivo = (db.perfiles || []).find(
+            p => p.id === usuarioActualId || (p.email || '').trim().toLowerCase() === usuarioActualEmail
+        ) || null;
+
+        // 2. Respaldo directo a Supabase si db.perfiles llegó vacío o sin el usuario actual
+        if (!perfilActivo && usuarioActualId) {
+            const { data: perfilDirecto, error: errPerfil } = await supabase
+                .from('perfiles')
+                .select('*')
+                .eq('id', usuarioActualId)
+                .maybeSingle();
+
+            if (errPerfil) {
+                console.warn('Aviso al consultar perfil directo en Supabase:', errPerfil.message);
+            } else if (perfilDirecto) {
+                perfilActivo = perfilDirecto;
+                if (!Array.isArray(db.perfiles)) db.perfiles = [];
+                db.perfiles.push(perfilDirecto);
+            }
+        }
+
+        // 3. Verificar rol normalizado en tabla perfiles o en user_metadata / app_metadata de Auth
+        const { data: { user } } = await supabase.auth.getUser();
+        const rolTabla = (perfilActivo?.rol || '').trim().toLowerCase();
+        const rolMetadata = (user?.user_metadata?.rol || user?.app_metadata?.rol || '').trim().toLowerCase();
+
+        esAdmin = rolTabla === 'admin' || rolMetadata === 'admin';
+
+        // 4. Actualizar interfaz según permisos
+        const navUsuarios = document.getElementById('nav-usuarios');
+        const badgeRol = document.getElementById('badge-rol');
+
+        if (navUsuarios) navUsuarios.classList.toggle('hidden', !esAdmin);
+        if (badgeRol) {
+            badgeRol.textContent = esAdmin ? 'Admin' : 'Técnico';
+            badgeRol.classList.toggle('bg-purple-100', esAdmin);
+            badgeRol.classList.toggle('text-purple-700', esAdmin);
+            badgeRol.classList.toggle('bg-slate-100', !esAdmin);
+            badgeRol.classList.toggle('text-slate-600', !esAdmin);
+        }
+
+        renderizarTodo();
+    } catch (err) {
+        console.error('Error crítico al recargar datos de sesión:', err);
+        alert('Ocurrió un problema al cargar los datos de tu cuenta. Revisa tu conexión e intenta nuevamente.');
+    }
 }
 
 const secciones = ['home', 'agenda', 'clientes', 'perfil-cliente', 'servicios', 'quimicos', 'historial', 'usuarios'];
